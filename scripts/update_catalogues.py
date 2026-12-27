@@ -2,19 +2,25 @@
 """Fetch the star catalogues that the web app reads and store them as small JSON files.
 
 Runs in a scheduled GitHub job (.github/workflows/catalogues.yml), because browsers may not query
-these services from another site and the AAVSO query would take minutes. Standard library only.
+these services from another site. Standard library only. You can also run it on your own computer:
 
-  planets.json   confirmed transiting planets  (NASA Exoplanet Archive, table pscomppars)
-  toi.json       TESS planet candidates        (NASA Exoplanet Archive, table toi)
-  binaries.json  eclipsing binaries            (AAVSO VSX, through the copy at VizieR, B/vsx)
+    python scripts/update_catalogues.py
+
+  planets.json   transiting planets, with current ephemerides and their errors (ExoClock database)
+  binaries.json  eclipsing binaries (AAVSO VSX through VizieR, times from the Krakow ephemerides where listed)
+  special.json   eclipsing pairs with a white dwarf or hot subdwarf (same sources, checked by hand)
+  toi.json       TESS planet candidates (NASA Exoplanet Archive). The archive does not answer GitHub's
+                 computers, so this file is only written when you run the script yourself.
 """
 import csv
 import io
 import json
 import math
+import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -22,27 +28,29 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "data"
 NASA = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
-VIZIER = ["https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync", "https://tapvizier.u-strasbg.fr/TAPVizieR/tap/sync"]
+EXOCLOCK = "https://www.exoclock.space/database/planets_json"
+VIZIER = "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv"
+KRAKOW = "https://www.as.up.krakow.pl/ephem/allstars-cat.txt"
 UA = {"User-Agent": "SeestarExoplanetCalculator (github.com/htbNoob/SeestarExoplanetCalculator)"}
 R_EARTH_IN_SUN = 0.009157683
 
 
-def get(url, params, tries=3, timeout=300):
-    data = urllib.parse.urlencode(params).encode()
+def get(url, params=None, tries=3, timeout=300):
+    data = urllib.parse.urlencode(params).encode() if params else None
     for i in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=UA), timeout=timeout) as r:
                 return r.read().decode("utf-8", "replace")
-        except Exception as e:  # noqa: BLE001 - any network trouble is retried, then reported
-            print(f"  attempt {i + 1} at {url} failed: {e}", file=sys.stderr)
-            if hasattr(e, "read"):
-                print("  " + e.read()[:600].decode("utf-8", "replace"), file=sys.stderr)
+        except (urllib.error.URLError, OSError) as e:
+            print(f"  attempt {i + 1} at {url[:90]} failed: {e}", file=sys.stderr)
+            if getattr(e, "code", 0) in (401, 403, 404):
+                break  # asking again would not help
             time.sleep(10 * (i + 1))
-    raise RuntimeError(f"No answer from {url}")
+    raise RuntimeError(f"No answer from {url[:90]}")
 
 
-def tap(url, adql, **extra):
-    text = get(url, {"query": adql, "format": "csv", "lang": "ADQL", "request": "doQuery", **extra})
+def tap(url, adql):
+    text = get(url, {"query": adql, "format": "csv"})
     rows = list(csv.DictReader(io.StringIO(text)))
     if not rows:
         raise RuntimeError("Empty answer: " + text[:400])
@@ -69,28 +77,47 @@ def write(name, cols, rows, source):
     print(f"{name}: {len(rows)} rows, {len(text) / 1024:.0f} kB")
 
 
-PCOLS = ["name", "host", "ra", "dec", "vmag", "period", "period_err", "t0", "t0_err", "dur_h", "depth_pct", "k", "b", "teff"]
+PCOLS = ["name", "host", "ra", "dec", "vmag", "period", "period_err", "t0", "t0_err", "dur_h", "depth_pct", "k", "b", "teff", "need", "id"]
+
+
+def degrees(text, hours=False):
+    """'-08:40:16.8' to degrees"""
+    p = text.replace(":", " ").split()
+    v = sum(abs(float(x)) / 60 ** i for i, x in enumerate(p)) * (15 if hours else 1)
+    return round(-v if text.strip().startswith("-") else v, 5)
+
+
+def pretty(star):
+    """ExoClock writes names without spaces: HD189733 to HD 189733, 55Cnc to 55 Cnc, AUMic to AU Mic"""
+    s = re.sub(r"^(HD|HIP|GJ|LHS|LP|LTT|TIC|KIC|EPIC|BD|TYC|Wolf|TOI|HR|G|L|LSPM|V|K2|CoRoT|DS|KPS|NGTS|WTS|XO|TrES|Qatar|KELT|WASP|HATS|HAT)(?=[\d+])", r"\1 ", s0 := star)
+    if re.match(r"(K2|CoRoT|TrES|Qatar|KELT|WASP|HATS|XO|TOI|NGTS)", s0):
+        return s0
+    return re.sub(r"^(\d+|[A-Z]{1,2}|[a-z]+\d*|V\d+)(And|Aql|Aqr|Aur|Boo|Cnc|Cen|Com|CrB|Cyg|Dra|Eri|Gem|Her|Hya|Leo|Lib|Lyr|Men|Mic|Oph|Ori|Peg|Pic|Psc|Tau|UMa|Vir|Vul)$", r"\1 \2", s)
 
 
 def planets():
-    rows = tap(NASA, "select pl_name,hostname,ra,dec,sy_vmag,pl_orbper,pl_orbpererr1,pl_tranmid,pl_tranmiderr1,pl_trandur,pl_trandep,pl_ratror,pl_imppar,st_teff "
-                     "from pscomppars where tran_flag=1 and pl_orbper is not null and pl_tranmid is not null and pl_trandur is not null and sy_vmag<=16")
     out = []
-    for r in rows:
-        k, dep = num(r["pl_ratror"], 5), num(r["pl_trandep"], 4)
-        if k is None and dep:
-            k = round(math.sqrt(dep / 100), 5)
-        if dep is None and k:
-            dep = round(100 * k * k, 4)
-        if not k or not dep or dep < 0.05 or not num(r["pl_trandur"]):
+    for r in json.loads(get(EXOCLOCK)).values():
+        k, a, inc, ecc, om = (num(r.get(x)) or 0 for x in ("rp_over_rs", "sma_over_rs", "inclination", "eccentricity", "periastron"))
+        dep, per, dur = num(r.get("depth_r_mmag")), num(r.get("ephem_period")), num(r.get("duration_hours"))
+        if not k or not dep or not per or not dur or r.get("ephem_mid_time_format") != "BJD_TDB":
             continue
-        out.append([r["pl_name"], r["hostname"], num(r["ra"], 5), num(r["dec"], 5), num(r["sy_vmag"], 2), num(r["pl_orbper"], 9), num(r["pl_orbpererr1"], 9),
-                    num(r["pl_tranmid"], 6), num(r["pl_tranmiderr1"], 6), num(r["pl_trandur"], 3), dep, k, num(r["pl_imppar"], 3), num(r["st_teff"], 0)])
+        if num(r.get("v_mag")) is None or r["v_mag"] > 16:
+            continue
+        b = a * math.cos(math.radians(inc)) * (1 - ecc ** 2) / (1 + ecc * math.sin(math.radians(om)))
+        letter = r["name"][len(r["star"]):] if r["name"].startswith(r["star"]) else ""
+        name = pretty(r["star"]) + " " + letter if letter else r["name"]
+        out.append([name, pretty(r["star"]), degrees(r["ra_j2000"], True), degrees(r["dec_j2000"]), num(r["v_mag"], 2), num(per, 9), num(r["ephem_period_e1"], 9),
+                    num(r["ephem_mid_time"], 6), num(r["ephem_mid_time_e1"], 6), num(dur, 3), round(100 * (1 - 10 ** (-0.4 * dep / 1000)), 4), round(k, 5), round(b, 3),
+                    num(r.get("teff"), 0), r.get("priority"), r["name"]])
     out.sort(key=lambda r: r[0])
-    write("planets.json", PCOLS, out, "NASA Exoplanet Archive, pscomppars")
+    write("planets.json", PCOLS, out, "ExoClock database")
 
 
 def candidates():
+    if os.environ.get("GITHUB_ACTIONS"):
+        print("toi.json: skipped, the NASA archive does not answer GitHub's computers")
+        return
     rows = tap(NASA, "select toi,tid,ra,dec,st_tmag,pl_orbper,pl_orbpererr1,pl_tranmid,pl_tranmiderr1,pl_trandurh,pl_trandep,pl_rade,st_rad,st_teff,tfopwg_disp "
                      "from toi where tfopwg_disp in ('PC','APC') and pl_orbper is not null and pl_tranmid is not null and pl_trandurh is not null and pl_trandep>=500 and st_tmag<=14")
     out = []
@@ -100,24 +127,43 @@ def candidates():
         if not num(r["pl_orbper"]) or not (0 < k < 1):
             continue
         out.append(["TOI-" + r["toi"], "TIC " + r["tid"], num(r["ra"], 5), num(r["dec"], 5), num(r["st_tmag"], 2), num(r["pl_orbper"], 9), num(r["pl_orbpererr1"], 9),
-                    num(r["pl_tranmid"], 6), num(r["pl_tranmiderr1"], 6), num(r["pl_trandurh"], 3), round(dep / 1e4, 4), round(k, 5), None, num(r["st_teff"], 0)])
+                    num(r["pl_tranmid"], 6), num(r["pl_tranmiderr1"], 6), num(r["pl_trandurh"], 3), round(dep / 1e4, 4), round(k, 5), None, num(r["st_teff"], 0), None, r["tid"]])
     out.sort(key=lambda r: float(r[0][4:]))
     write("toi.json", PCOLS, out, "NASA Exoplanet Archive, TESS Objects of Interest")
 
 
-# Systems with a white dwarf, neutron star or black hole. Their positions and periods come from the catalogue as well.
-SPECIAL = ["V0471 Tau", "HW Vir", "V0470 Cam", "NN Ser", "NY Vir", "UX UMa", "DQ Her", "IP Peg", "HZ Her", "V1341 Cyg", "V1357 Cyg", "KV UMa", "V1033 Sco", "IK Peg", "RW Tri", "EX Hya", "U Gem"]
-VCOLS = '"Name","Type","RAJ2000","DEJ2000","max","n_max","f_min","min","n_min","Epoch","Period"'
+SPECIAL = {  # name in VSX: (name shown, share of the period that the eclipse takes or None, note)
+    "HW Vir": ("HW Vir", None), "V0470 Cam": ("V470 Cam (HS 0705+6700)", None), "NN Ser": ("NN Ser", None), "NY Vir": ("NY Vir", None),
+    "V0471 Tau": ("V471 Tau", None), "UX UMa": ("UX UMa", None), "DQ Her": ("DQ Her", None), "IP Peg": ("IP Peg", None), "RW Tri": ("RW Tri", None), "EX Hya": ("EX Hya", None), "U Gem": ("U Gem", None),
+    "HZ Her": ("HZ Her", None), "V1341 Cyg": ("V1341 Cyg", None), "V1357 Cyg": ("V1357 Cyg", None), "KV UMa": ("KV UMa", None), "V1033 Sco": ("V1033 Sco", None), "IK Peg": ("IK Peg", None),
+}
+VOUT = "Name,Type,RAJ2000,DEJ2000,max,n_max,f_min,min,n_min,Epoch,Period"
 
 
-def vizier(adql):
-    err = None
-    for url in VIZIER:
-        try:
-            return tap(url, adql, maxrec=400000)
-        except RuntimeError as e:
-            err = e
-    raise err
+def vizier(**conditions):
+    text = get(VIZIER + "?" + urllib.parse.urlencode({"-source": "B/vsx/vsx", "-out": VOUT, "-out.max": "unlimited", **conditions}, safe="/*<>=,"))
+    lines = [x for x in text.splitlines() if x and not x.startswith("#")]
+    if len(lines) < 4:
+        raise RuntimeError("Empty answer: " + text[-600:])
+    head = [h.strip() for h in lines[0].split("\t")]
+    return [dict(zip(head, x.split("\t"))) for x in lines[3:]]
+
+
+def krakow():
+    """Current times and periods of eclipsing binaries, J. M. Kreiner 2004, Acta Astronomica 54, 207"""
+    lines, out = get(KRAKOW).splitlines(), {}
+    head = re.compile(r"^(\S+)\s+([A-Z][A-Za-z]{2})\s.*\b(ALL|PRI)\s*$")
+    for one, two in zip(lines, lines[1:]):
+        m = head.match(one)
+        q = two[24:].split()
+        if m and len(q) >= 5:
+            try:
+                star = m.group(1)
+                star = re.sub(r"^V(\d{3})$", r"V0\1", star)
+                out[f"{star} {m.group(2)}"] = (float(q[1]), float(q[3]), float(q[4]))
+            except ValueError:
+                continue
+    return out
 
 
 def vsx_row(r):
@@ -130,27 +176,47 @@ def vsx_row(r):
         amp = mn - mx
     else:
         return None
-    return [r["Name"].strip(), r["Type"].strip(), num(r["RAJ2000"], 4), num(r["DEJ2000"], 4), round(mx, 2), (r["n_max"] or "").strip(), round(amp, 2), round(per, 8), None if ep is None else round(ep, 5)]
+    return [re.sub(r"\s+", " ", r["Name"].strip()), r["Type"].strip(), num(r["RAJ2000"], 5), num(r["DEJ2000"], 5), round(mx, 2), (r["n_max"] or "").strip(), round(amp, 2), round(per, 8), None if ep is None else round(ep, 5)]
 
 
 def binaries():
-    rows = vizier(f'select {VCOLS} from "B/vsx/vsx" where "Type" like \'E%\' and "max"<=12.5 and "Period">0 and "Epoch">0')
+    rows = vizier(Type="E*", max="<=12.5", Period=">0", Epoch=">0")
     print(f"  VSX gave {len(rows)} rows with a type that begins with E")
+    try:
+        times = krakow()
+    except RuntimeError as e:
+        print(f"  Krakow ephemerides not available: {e}")
+        times = {}
+    print(f"  Krakow lists {len(times)} stars")
+
+    def better(q):
+        """time and period from Krakow, and the length of the eclipse where it is given well enough"""
+        t = times.get(q[0])
+        if not t or abs(t[1] / q[7] - 1) > 2e-3:
+            return q + [None, 0]
+        days, per, t0 = t
+        return q[:7] + [round(per, 10), round(t0, 5), round(days / per, 4) if 0.2 <= days < 0.45 * per else None, 1]
+
     out = []
     for r in rows:
         if not any(re.match(r"E(A|B|W)?(/|$)", t) for t in re.split(r"[|+:]", r["Type"].strip())):
             continue
         q = vsx_row(r)
         if q and q[8] and 0.1 <= q[6] < 8:
-            out.append(q)
+            out.append(better(q))
     out.sort(key=lambda r: r[0])
-    cols = ["name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch"]
-    write("binaries.json", cols, out, "AAVSO International Variable Star Index (VSX), VizieR copy B/vsx")
-    names = ",".join("'" + n + "'" for n in SPECIAL)
-    sp = [q for q in (vsx_row(r) for r in vizier(f'select {VCOLS} from "B/vsx/vsx" where "Name" in ({names})')) if q]
-    for q in sp:
-        print("  ", q)
-    (OUT / "special.json").write_text(json.dumps({"cols": cols, "rows": sorted(sp)}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    cols = ["name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch", "share", "fresh"]
+    print(f"  {sum(r[10] for r in out)} with times from Krakow, {sum(r[9] is not None for r in out)} with a known length")
+    write("binaries.json", cols, out, "AAVSO International Variable Star Index (VSX) through VizieR, times from the Krakow ephemerides (Kreiner 2004)")
+    sp = []
+    for n in SPECIAL:
+        for r in vizier(Name=n):
+            if re.sub(r"\s+", " ", r["Name"].strip()) == n:
+                print("  ", [x.strip() for x in r.values()], times.get(n))
+                q = vsx_row(r)
+                if q:
+                    sp.append(better(q))
+    (OUT / "special.json").write_text(json.dumps({"cols": cols, "rows": sp}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
@@ -161,4 +227,4 @@ if __name__ == "__main__":
         except Exception as e:  # noqa: BLE001 - one missing service must not stop the others
             print(f"{job.__name__} failed: {e}", file=sys.stderr)
             failed.append(job.__name__)
-    sys.exit(1 if len(failed) == 3 else 0)
+    sys.exit(1 if failed else 0)
