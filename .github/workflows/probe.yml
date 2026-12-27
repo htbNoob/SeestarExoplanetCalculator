@@ -1,0 +1,18 @@
+name: probe
+on: { push: { paths: [".github/workflows/probe.yml"] } }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          try() { echo "=== $1"; curl -sS -L -m ${3:-60} -A "SeestarExoplanetCalculator (github.com/htbNoob/SeestarExoplanetCalculator)" -o out -w "%{http_code} %{size_download} bytes %{time_total}s\n" "$2" 2>&1 || true; head -c ${4:-900} out 2>/dev/null | tr -d '\000'; echo; rm -f out; }
+          try exoclock "https://www.exoclock.space/database/planets_json" 90 2500
+          Q='-source=B/vsx/vsx&-out=Name,Type,RAJ2000,DEJ2000,max,n_max,f_min,min,n_min,Epoch,Period&Name=HW%20Vir'
+          try harvard "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?$Q" 60 1800
+          try cds "https://vizier.cds.unistra.fr/viz-bin/asu-tsv?$Q" 40 600
+          try cdsftp "https://cdsarc.cds.unistra.fr/ftp/B/vsx/ReadMe" 40 400
+          try vsxapi "https://vsx.aavso.org/index.php?view=api.object&ident=HW+Vir&format=json" 60 900
+          try krakow "https://www.as.up.krakow.pl/ephem/" 40 1500
+          try krakowcat "https://www.as.up.krakow.pl/ephem/allstars-cat.txt" 60 2500
+          try oec "https://raw.githubusercontent.com/OpenExoplanetCatalogue/oec_gzip/master/systems.xml.gz" 60 10
