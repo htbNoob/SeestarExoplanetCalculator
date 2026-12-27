@@ -6,6 +6,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from seestar_core import SEESTAR, calculate_max_exposure, snr_full, transit_depth_to_magnitude
+from seestar_model import transit_flux
+
+MMAG = 2500 / np.log(10)   # small relative flux change to millimagnitudes (1085.7)
 
 
 @dataclass
@@ -35,44 +38,34 @@ def simulate_transit(star_mag, k, b_imp, t14_h, u1, u2, exposure_s, sky_mag,
     T14_H, U1, U2, EXPOSURE_S, SKY_MAG, OBS_HOURS, BIN_MIN, SEED).
     """
     # ---- Derived geometry ----
-    depth = k ** 2
+    if b_imp >= 1 + k:
+        raise ValueError("The planet misses its star: the impact parameter must be smaller than 1 + Rp/Rs.")
+    depth = float(1 - transit_flux([0.0], k, b_imp, t14_h, u1, u2)[0])   # real depth, limb darkening included
     denom = np.sqrt((1 + k) ** 2 - b_imp ** 2)
     t23_h = t14_h * np.sqrt(max(0.0, (1 - k) ** 2 - b_imp ** 2)) / denom
     ingress_m = (t14_h - t23_h) / 2 * 60
 
-    snr_frame = snr_full(star_mag, exposure_s, sky_mag_arcsec2=sky_mag, instrument=instrument)
+    snr_frame = snr_full(star_mag, exposure_s, sky_mag_arcsec2=sky_mag, instrument=instrument, airmass=1.3)
     sigma_flux = 1.0 / snr_frame
     depth_mmag = transit_depth_to_magnitude(depth) * 1000
 
     n_in = int(t14_h * 3600 / exposure_s)
     n_bin_in = max(1, int(t14_h * 60 / bin_min))
-    binned_sigma_mmag = sigma_flux / np.sqrt(max(n_in, 1) / n_bin_in) * 1e3
+    binned_sigma_mmag = sigma_flux / np.sqrt(max(n_in, 1) / n_bin_in) * MMAG
 
-    # ---- Limb-darkened stellar disk (computed once) ----
+    # ---- Limb-darkened stellar disk (for the drawing only) ----
     ng = 200
     xg = np.linspace(-1.0, 1.0, ng)
     Xg, Yg = np.meshgrid(xg, xg)
     Rg = np.sqrt(Xg ** 2 + Yg ** 2)
     mu_g = np.where(Rg <= 1.0, np.sqrt(np.clip(1.0 - Rg ** 2, 0, None)), 0.0)
     I_disk = np.where(Rg <= 1.0, 1.0 - u1 * (1 - mu_g) - u2 * (1 - mu_g) ** 2, 0.0)
-    I_total = I_disk.sum()
 
     # ---- Time array and separation z(t) ----
     n_frames = int(obs_hours * 3600 / exposure_s) + 1
     t_h = np.linspace(-obs_hours / 2, obs_hours / 2, n_frames)
     t_m = t_h * 60.0
-    z_arr = np.sqrt(b_imp ** 2 + (2.0 * t_h / t14_h * denom) ** 2)
-
-    # ---- Transit flux (batched) ----
-    batch = 50
-    flux_model = np.ones(n_frames)
-    for i0 in range(0, n_frames, batch):
-        zb = z_arr[i0:i0 + batch]
-        if np.all(zb >= 1.0 + k):
-            continue
-        d2 = (Xg[:, :, None] - zb[None, None, :]) ** 2 + Yg[:, :, None] ** 2
-        blk = np.sum(I_disk[:, :, None] * (d2 <= k ** 2), axis=(0, 1))
-        flux_model[i0:i0 + batch] = 1.0 - blk / I_total
+    flux_model = transit_flux(t_h, k, b_imp, t14_h, u1, u2)
 
     # ---- Photon noise ----
     rng = np.random.default_rng(seed)
@@ -129,15 +122,15 @@ def simulate_transit(star_mag, k, b_imp, t14_h, u1, u2, exposure_s, sky_mag,
     ax_lc.grid(alpha=0.2)
     ax_lc.set_xlim(t_m[0], t_m[-1])
 
-    resid_raw = (flux_obs - flux_model) * 1e3
-    resid_bin = (bin_flux - bin_model) * 1e3
-    ax_res.errorbar(t_m, resid_raw, yerr=sigma_flux * 1e3, fmt=".", ms=1.5,
+    resid_raw = (flux_obs - flux_model) * MMAG
+    resid_bin = (bin_flux - bin_model) * MMAG
+    ax_res.errorbar(t_m, resid_raw, yerr=sigma_flux * MMAG, fmt=".", ms=1.5,
                      color="0.65", elinewidth=0.3, alpha=0.30, zorder=1)
-    ax_res.errorbar(bin_centers, resid_bin, yerr=bin_err * 1e3, fmt="o", ms=5,
+    ax_res.errorbar(bin_centers, resid_bin, yerr=bin_err * MMAG, fmt="o", ms=5,
                      color="steelblue", capsize=3, elinewidth=1.2, zorder=3)
     ax_res.axhline(0, color="r", lw=1.5)
     for sign in (+1, -1):
-        ax_res.axhline(sign * sigma_flux * 1e3, color="C0", ls="--", lw=0.9, alpha=0.6)
+        ax_res.axhline(sign * sigma_flux * MMAG, color="C0", ls="--", lw=0.9, alpha=0.6)
 
     oot_mask = np.abs(t_h) > t14_h / 2
     rms_oot = np.std(resid_raw[oot_mask]) if oot_mask.any() else np.nan
@@ -145,7 +138,7 @@ def simulate_transit(star_mag, k, b_imp, t14_h, u1, u2, exposure_s, sky_mag,
     ax_res.set_ylabel("Residuals\n(mmag)", fontsize=9)
     ax_res.set_title(
         f"Residuals  -  OOT RMS = {rms_oot:.2f} mmag  "
-        f"(expected 1sigma = {sigma_flux * 1e3:.2f} mmag per frame)", fontsize=9)
+        f"(expected 1sigma = {sigma_flux * MMAG:.2f} mmag per frame)", fontsize=9)
     ax_res.grid(alpha=0.2)
 
     ax_disk.imshow(I_disk, extent=[-1, 1, -1, 1], origin="lower",
@@ -178,9 +171,9 @@ def simulate_transit(star_mag, k, b_imp, t14_h, u1, u2, exposure_s, sky_mag,
         t23_h=t23_h,
         ingress_min=ingress_m,
         snr_per_frame=snr_frame,
-        noise_per_frame_mmag=sigma_flux * 1e3,
-        depth_over_sigma=depth_mmag / (sigma_flux * 1e3),
-        max_safe_exposure_s=calculate_max_exposure(star_mag, instrument),
+        noise_per_frame_mmag=sigma_flux * MMAG,
+        depth_over_sigma=depth_mmag / (sigma_flux * MMAG),
+        max_safe_exposure_s=calculate_max_exposure(star_mag, instrument, sky_mag_arcsec2=sky_mag),
         frames_in_transit=n_in,
         bins_in_transit=n_bin_in,
         binned_sigma_mmag=binned_sigma_mmag,

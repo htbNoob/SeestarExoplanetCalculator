@@ -24,26 +24,29 @@ class HourlyForecast:
     windspeed_kmh: List[float]
 
 
-def fetch_hourly_forecast(lat: float, lon: float, forecast_days: int = 2,
-                           timeout: int = 15) -> HourlyForecast:
+def fetch_hourly_forecast(lat: float, lon: float, forecast_days: int = 3,
+                           timeout: int = 15) -> Optional[HourlyForecast]:
     """Hourly cloud cover / precipitation probability / temperature / dew
     point / wind speed forecast for a location, covering `forecast_days`
-    ahead (default 2, enough to cover the 36 h dark-window scan)."""
-    resp = requests.get(FORECAST_URL, params={
-        "latitude": lat, "longitude": lon,
-        "hourly": "cloudcover,precipitation_probability,temperature_2m,dewpoint_2m,windspeed_10m",
-        "timezone": "UTC",
-        "forecast_days": forecast_days,
-    }, timeout=timeout)
-    resp.raise_for_status()
-    h = resp.json()["hourly"]
+    ahead (default 3, so that the 36 h dark-window scan is always covered)."""
+    try:
+        resp = requests.get(FORECAST_URL, params={
+            "latitude": lat, "longitude": lon,
+            "hourly": "cloud_cover,precipitation_probability,temperature_2m,dew_point_2m,wind_speed_10m",
+            "timezone": "UTC",
+            "forecast_days": forecast_days,
+        }, timeout=timeout)
+        resp.raise_for_status()
+        h = resp.json()["hourly"]
+    except (requests.RequestException, ValueError, KeyError):
+        return None   # the page says so instead of crashing
     return HourlyForecast(
         time_utc=h["time"],
-        cloudcover=h["cloudcover"],
+        cloudcover=h["cloud_cover"],
         precip_prob=h["precipitation_probability"],
         temperature_c=h["temperature_2m"],
-        dewpoint_c=h["dewpoint_2m"],
-        windspeed_kmh=h["windspeed_10m"],
+        dewpoint_c=h["dew_point_2m"],
+        windspeed_kmh=h["wind_speed_10m"],
     )
 
 

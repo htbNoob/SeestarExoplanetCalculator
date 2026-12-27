@@ -25,7 +25,7 @@ def build_snr_overview_figure(ref_sky=20.5, star_mags=(8, 10, 12, 13, 14, 15),
     t_arr = np.logspace(-1, 3, 400)
     for i, mag in enumerate(star_mags):
         snr_arr = snr_full(mag, t_arr, sky_mag_arcsec2=ref_sky, instrument=instrument)
-        sat_t = calculate_max_exposure(mag, instrument)
+        sat_t = calculate_max_exposure(mag, instrument, safety_factor=1.0, sky_mag_arcsec2=ref_sky)
         mask = t_arr <= sat_t
         ax1.loglog(t_arr[mask], snr_arr[mask], color=colors[i], lw=2, label=f"mag {mag}")
         if np.any(~mask):

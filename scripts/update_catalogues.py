@@ -8,7 +8,7 @@ these services from another site. Standard library only. You can also run it on 
 
   planets.json   transiting planets, with current ephemerides and their errors (ExoClock database)
   binaries.json  eclipsing binaries (AAVSO VSX through VizieR, times from the Krakow ephemerides where listed)
-  special.json   eclipsing pairs with a white dwarf or hot subdwarf (same sources, checked by hand)
+  special.json   a few eclipsing pairs with a white dwarf or hot subdwarf. Checked by hand, not touched here.
   toi.json       TESS planet candidates (NASA Exoplanet Archive). The archive does not answer GitHub's
                  computers, so this file is only written when you run the script yourself.
 """
@@ -89,10 +89,11 @@ def degrees(text, hours=False):
 
 def pretty(star):
     """ExoClock writes names without spaces: HD189733 to HD 189733, 55Cnc to 55 Cnc, AUMic to AU Mic"""
-    s = re.sub(r"^(HD|HIP|GJ|LHS|LP|LTT|TIC|KIC|EPIC|BD|TYC|Wolf|TOI|HR|G|L|LSPM|V|K2|CoRoT|DS|KPS|NGTS|WTS|XO|TrES|Qatar|KELT|WASP|HATS|HAT)(?=[\d+])", r"\1 ", s0 := star)
-    if re.match(r"(K2|CoRoT|TrES|Qatar|KELT|WASP|HATS|XO|TOI|NGTS)", s0):
-        return s0
-    return re.sub(r"^(\d+|[A-Z]{1,2}|[a-z]+\d*|V\d+)(And|Aql|Aqr|Aur|Boo|Cnc|Cen|Com|CrB|Cyg|Dra|Eri|Gem|Her|Hya|Leo|Lib|Lyr|Men|Mic|Oph|Ori|Peg|Pic|Psc|Tau|UMa|Vir|Vul)$", r"\1 \2", s)
+    s = re.sub(r"(\d)([A-C])$", r"\1 \2", star)
+    if re.match(r"(K2|CoRoT|TrES|Qatar|KELT|WASP|HATS?|XO|TOI|NGTS|KOI|Kepler|KPS|WTS|DS)", s):
+        return s
+    m = re.match(r"^(\d+|V\d+|[A-Z]{1,2}|[a-z]+\d*)(And|Aql|Aqr|Aur|Boo|Cnc|Cen|Com|CrB|Cyg|Dra|Eri|Gem|Her|Hya|Leo|Lib|Lyr|Men|Mic|Oph|Ori|Peg|Pic|Psc|Tau|UMa|Vir|Vul)$", s)
+    return f"{m[1]} {m[2]}" if m else re.sub(r"^(HD|HIP|GJ|LHS|LP|LTT|TIC|KIC|EPIC|BD|TYC|Wolf|HR|G|L|LSPM)(?=\d)", r"\1 ", s)
 
 
 def planets():
@@ -132,11 +133,6 @@ def candidates():
     write("toi.json", PCOLS, out, "NASA Exoplanet Archive, TESS Objects of Interest")
 
 
-SPECIAL = {  # name in VSX: (name shown, share of the period that the eclipse takes or None, note)
-    "HW Vir": ("HW Vir", None), "V0470 Cam": ("V470 Cam (HS 0705+6700)", None), "NN Ser": ("NN Ser", None), "NY Vir": ("NY Vir", None),
-    "V0471 Tau": ("V471 Tau", None), "UX UMa": ("UX UMa", None), "DQ Her": ("DQ Her", None), "IP Peg": ("IP Peg", None), "RW Tri": ("RW Tri", None), "EX Hya": ("EX Hya", None), "U Gem": ("U Gem", None),
-    "HZ Her": ("HZ Her", None), "V1341 Cyg": ("V1341 Cyg", None), "V1357 Cyg": ("V1357 Cyg", None), "KV UMa": ("KV UMa", None), "V1033 Sco": ("V1033 Sco", None), "IK Peg": ("IK Peg", None),
-}
 VOUT = "Name,Type,RAJ2000,DEJ2000,max,n_max,f_min,min,n_min,Epoch,Period"
 
 
@@ -208,15 +204,6 @@ def binaries():
     cols = ["name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch", "share", "fresh"]
     print(f"  {sum(r[10] for r in out)} with times from Krakow, {sum(r[9] is not None for r in out)} with a known length")
     write("binaries.json", cols, out, "AAVSO International Variable Star Index (VSX) through VizieR, times from the Krakow ephemerides (Kreiner 2004)")
-    sp = []
-    for n in SPECIAL:
-        for r in vizier(Name=n):
-            if re.sub(r"\s+", " ", r["Name"].strip()) == n:
-                print("  ", [x.strip() for x in r.values()], times.get(n))
-                q = vsx_row(r)
-                if q:
-                    sp.append(better(q))
-    (OUT / "special.json").write_text(json.dumps({"cols": cols, "rows": sp}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,89 @@
+{
+ "source": "VSX, eclipse lengths from published sizes (HW Vir: Beuermann 2012; V471 Tau: O'Brien 2001; others from the discovery papers)",
+ "cols": [
+  "name",
+  "type",
+  "ra",
+  "dec",
+  "mag",
+  "band",
+  "amp",
+  "period",
+  "epoch",
+  "share",
+  "ing",
+  "note"
+ ],
+ "rows": [
+  [
+   "HW Vir",
+   "EA/HW",
+   191.08434,
+   -8.67135,
+   10.48,
+   "V",
+   0.9,
+   0.1167195,
+   2452500.0552,
+   0.126,
+   0.9,
+   "A hot blue star next to a red dwarf. The red dwarf hides most of it."
+  ],
+  [
+   "V0470 Cam",
+   "EA/HW",
+   107.67521,
+   66.92875,
+   14.56,
+   "V",
+   1.15,
+   0.09564674,
+   2458070.3045,
+   0.168,
+   0.9,
+   "Also called HS 0705+6700. A hot blue star next to a red dwarf."
+  ],
+  [
+   "NY Vir",
+   "EA/HW+V361HYA",
+   204.70061,
+   -2.03034,
+   13.3,
+   "V",
+   0.92,
+   0.101015971,
+   2452500.0593,
+   0.121,
+   0.9,
+   "A hot blue star that also pulsates, next to a red dwarf."
+  ],
+  [
+   "NN Ser",
+   "EA/WD",
+   238.23383,
+   12.91234,
+   16.75,
+   "r",
+   4.8,
+   0.1300801154,
+   2447344.02577,
+   0.058,
+   0.15,
+   "A white dwarf disappears completely behind a red dwarf, within about a minute."
+  ],
+  [
+   "V0471 Tau",
+   "EA/WD/RS",
+   57.60404,
+   17.2465,
+   9.24,
+   "V",
+   0.021,
+   0.52118329,
+   2452500.3446,
+   0.0642,
+   0.03,
+   "A white dwarf disappears behind an orange star. In visible light it supplies only 2 % of the light, so the step is tiny. The larger changes listed for this star come from its spots."
+  ]
+ ]
+}

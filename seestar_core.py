@@ -3,13 +3,16 @@ Instrument model (optical tube + camera) and the pure, side-effect-free
 photometry/SNR functions built on top of it.
 
 The flux zero point is empirically calibrated for the Seestar S50 specifically
-(community reports: a mag-5.25 star saturates its 12-bit sensor in ~1s) and
+(community reports: a mag-5.25 star saturates its 12-bit sensor in ~1s).
+What saturates is the brightest pixel, and that pixel holds only part of the
+starlight (about 18 % on the Seestar): see `peak_fraction`. The zero point is
 scaled to other instruments by relative light-collecting power
 (aperture^2 x QE) - see `flux_zp_e_s()` - rather than derived from a
 from-scratch physical V-band zero point. This keeps Seestar numbers exactly
 as calibrated while extending sensibly to larger apertures and different QE.
 """
 from dataclasses import dataclass
+from math import erf, log, sqrt
 
 import numpy as np
 
@@ -21,6 +24,7 @@ class OTA:
     name: str
     aperture_mm: float
     focal_length_mm: float
+    fwhm_arcsec: float = 3.0   # width of a star image (seeing, optics, focus)
 
     @property
     def f_ratio(self) -> float:
@@ -44,7 +48,7 @@ class Camera:
 class Instrument:
     ota: OTA
     camera: Camera
-    photometric_aperture_radius_arcsec: float = 7.178015   # fixed on-sky aperture radius (= 3 px on the Seestar)
+    min_aperture_radius_arcsec: float = 7.178015   # = 3 px on the Seestar
 
     @property
     def name(self) -> str:
@@ -53,6 +57,20 @@ class Instrument:
     @property
     def pixel_scale_arcsec(self) -> float:
         return (self.camera.pixel_size_um * 1e-3 / self.ota.focal_length_mm) * (180 / np.pi * 3600)
+
+    @property
+    def photometric_aperture_radius_arcsec(self) -> float:
+        return max(self.min_aperture_radius_arcsec, 1.4 * self.ota.fwhm_arcsec)
+
+    @property
+    def peak_fraction(self) -> float:
+        """Share of a star's light that falls on its brightest pixel (round Gaussian star image)."""
+        return erf(sqrt(log(2)) * self.pixel_scale_arcsec / self.ota.fwhm_arcsec) ** 2
+
+    @property
+    def enclosed_fraction(self) -> float:
+        """Share of a star's light inside the photometric aperture."""
+        return 1 - 2 ** (-4 * (self.photometric_aperture_radius_arcsec / self.ota.fwhm_arcsec) ** 2)
 
     @property
     def aperture_radius_px(self) -> float:
@@ -66,7 +84,7 @@ class Instrument:
 # =============================================================================
 # Seestar S50 / Sony IMX462 - the reference instrument
 # =============================================================================
-SEESTAR_OTA = OTA(name="Seestar S50", aperture_mm=50.0, focal_length_mm=250.0)
+SEESTAR_OTA = OTA(name="Seestar S50", aperture_mm=50.0, focal_length_mm=250.0, fwhm_arcsec=5.0)
 SEESTAR_CAMERA = Camera(
     name="Sony IMX462", pixel_size_um=2.9,
     full_well_e=3855 * 1.5,   # SATURATION_ADU (12-bit) * GAIN_E_PER_ADU
@@ -75,7 +93,7 @@ SEESTAR_CAMERA = Camera(
 SEESTAR = Instrument(ota=SEESTAR_OTA, camera=SEESTAR_CAMERA)
 
 _SEESTAR_SAT_MAG_1S = 5.25   # empirical: mag at which the Seestar saturates in a 1s exposure
-_SEESTAR_FLUX_ZP_E_S = SEESTAR_CAMERA.full_well_e / 10 ** (-0.4 * _SEESTAR_SAT_MAG_1S)
+_SEESTAR_FLUX_ZP_E_S = SEESTAR_CAMERA.full_well_e / SEESTAR.peak_fraction / 10 ** (-0.4 * _SEESTAR_SAT_MAG_1S)
 
 
 def flux_zp_e_s(instrument: Instrument = SEESTAR) -> float:
@@ -89,11 +107,26 @@ def flux_zp_e_s(instrument: Instrument = SEESTAR) -> float:
 # =============================================================================
 # Saturation / exposure
 # =============================================================================
-def calculate_max_exposure(magnitude, instrument: Instrument = SEESTAR, safety_factor: float = 0.8):
-    """Maximum exposure time (s) before a star of `magnitude` reaches
-    `safety_factor` of the camera's full well (default: 80%)."""
+SEESTAR_EXPOSURES_S = (60, 30, 20, 10, 2)   # fixed choices of the Seestar app (firmware of December 2025: 2 to 60 s)
+
+
+def calculate_max_exposure(magnitude, instrument: Instrument = SEESTAR, safety_factor: float = 0.8,
+                           sky_mag_arcsec2: float = 20.5):
+    """Maximum exposure time (s) before the brightest pixel of a star of `magnitude`,
+    sky and dark current included, reaches `safety_factor` of full well (default: 80%)."""
     target_e = instrument.camera.full_well_e * safety_factor
-    return target_e / star_flux(magnitude, instrument)
+    return target_e / (star_flux(magnitude, instrument) * instrument.peak_fraction
+                       + sky_flux_per_pix(sky_mag_arcsec2, instrument) + instrument.camera.dark_current_e_s)
+
+
+def choose_exposure(magnitude, instrument: Instrument = SEESTAR, sky_mag_arcsec2: float = 20.5, longest: float = 60.0):
+    """Exposure (s) that stays below 80% of full well, and whether the star saturates even so."""
+    t_max = calculate_max_exposure(magnitude, instrument, sky_mag_arcsec2=sky_mag_arcsec2)
+    if instrument.ota is SEESTAR_OTA and instrument.camera is SEESTAR_CAMERA:
+        fits = [t for t in SEESTAR_EXPOSURES_S if t <= min(t_max, longest)]
+        return (float(fits[0]), False) if fits else (float(SEESTAR_EXPOSURES_S[-1]), True)
+    t = min(t_max, longest)
+    return float(max(0.1, np.floor(t) if t >= 1 else t)), bool(t_max < 0.1)
 
 
 def calculate_saturation_magnitude(exposure_time_s, instrument: Instrument = SEESTAR,
@@ -101,14 +134,14 @@ def calculate_saturation_magnitude(exposure_time_s, instrument: Instrument = SEE
     """Approximate magnitude at which a star reaches `safety_factor` of full
     well (default 100% = true saturation) in a given exposure time."""
     target_e = instrument.camera.full_well_e * safety_factor
-    return -2.5 * np.log10(target_e / (flux_zp_e_s(instrument) * exposure_time_s))
+    return -2.5 * np.log10(target_e / (flux_zp_e_s(instrument) * instrument.peak_fraction * exposure_time_s))
 
 
 # =============================================================================
 # Magnitude <-> depth conversions
 # =============================================================================
 def transit_depth_to_magnitude(depth_frac):
-    """Fractional transit depth -> magnitude change (negative = dimming)."""
+    """Fractional transit depth -> magnitude change (positive = fainter)."""
     return -2.5 * np.log10(1 - depth_frac)
 
 
@@ -145,10 +178,19 @@ def sky_flux_per_pix(sky_mag_arcsec2, instrument: Instrument = SEESTAR):
     return flux_zp_e_s(instrument) * 10 ** (-0.4 * sky_mag_arcsec2) * instrument.pixel_scale_arcsec ** 2
 
 
-def snr_full(mag, exposure_s, sky_mag_arcsec2=20.5, instrument: Instrument = SEESTAR):
-    """Full aperture-photometry SNR including sky, dark, and read noise."""
-    S = star_flux(mag, instrument) * exposure_s
+def scintillation(exposure_s, instrument: Instrument = SEESTAR, airmass=1.3, height_m=100.0):
+    """Relative error from the twinkling of the star (Young's formula)."""
+    return (0.09 * (instrument.ota.aperture_mm / 10) ** (-2 / 3) * airmass ** 1.75
+            / np.sqrt(2 * np.asarray(exposure_s, float)) * np.exp(-height_m / 8000))
+
+
+def snr_full(mag, exposure_s, sky_mag_arcsec2=20.5, instrument: Instrument = SEESTAR, airmass=None, height_m=100.0):
+    """Full aperture-photometry SNR including sky, dark, and read noise.
+    With an airmass, the twinkling of the star is included as well."""
+    S = star_flux(mag, instrument) * exposure_s * instrument.enclosed_fraction
     B = sky_flux_per_pix(sky_mag_arcsec2, instrument) * exposure_s
     D = instrument.camera.dark_current_e_s * exposure_s
     noise_sq = S + instrument.n_pix * (B + D + instrument.camera.read_noise_e ** 2)
+    if airmass is not None:
+        noise_sq = noise_sq + (S * scintillation(exposure_s, instrument, airmass, height_m)) ** 2
     return S / np.sqrt(noise_sq)

@@ -2,7 +2,7 @@
    Good to about 0.01 degrees for the sun, 0.1 for the moon and a few seconds of time. */
 const R = Math.PI / 180, sin = d => Math.sin(d * R), cos = d => Math.cos(d * R), mod = (a, n) => ((a % n) + n) % n;
 export const TT_UTC = 69.184; // seconds, since 2017
-export const jd = ms => ms / 86400000 + 2440587.5, ms = j => (j - 2440587.5) * 86400000; // both UTC
+export const jd = ms => ms / 86400000 + 2440587.5, ms = j => Math.round((j - 2440587.5) * 86400) * 1000; // both UTC
 const cent = j => (j + TT_UTC / 86400 - 2451545) / 36525;
 export const gmst = j => { const d = j - 2451545, T = d / 36525; return mod(280.46061837 + 360.98564736629 * d + 0.000387933 * T * T, 360); };
 const obliquity = T => 23.439291 - 0.0130042 * T;
@@ -26,7 +26,7 @@ export function lightTime(ra, dec, j) { const T = cent(j), s = sun(j), e = obliq
 /* ---------- the night ---------- */
 export const validZone = z => { try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
 const fmt = {}; const parts = (t, z) => { const f = fmt[z] || (fmt[z] = new Intl.DateTimeFormat('en-GB', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })); return Object.fromEntries(f.formatToParts(t).map(p => [p.type, p.value])); };
-export const clock = (t, z = 'UTC') => { const p = parts(t, z); return `${p.hour}:${p.minute}`; }, dateIn = (t, z) => { const p = parts(t, z); return `${p.year}-${p.month}-${p.day}`; };
+export const clock = (t, z = 'UTC') => { const p = parts(t + 30000, z); return `${p.hour}:${p.minute}`; }, dateIn = (t, z) => { const p = parts(t, z); return `${p.year}-${p.month}-${p.day}`; };
 /* local noon of a date (yyyy-mm-dd) in a time zone, as UTC milliseconds */
 export function noon(date, z) { let t = Date.parse(date + 'T12:00:00Z'); for (let i = 0; i < 2; i++) { const p = parts(t, z), local = Date.UTC(+p.year, p.month - 1, +p.day, +p.hour, +p.minute); t -= local - Date.parse(date + 'T12:00:00Z'); } return t; }
 /* All moments of one night. limit: height of the sun at which it is dark enough */

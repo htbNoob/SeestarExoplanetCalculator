@@ -1,8 +1,10 @@
 """Query AAVSO VSX + a curated compact-object list, and rank tonight's
 observable eclipsing binaries / compact-object eclipses."""
+import json
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 import matplotlib.pyplot as plt
@@ -12,27 +14,37 @@ from astropy.coordinates import SkyCoord
 from astropy.time import Time
 import astropy.units as u
 
-from seestar_core import SEESTAR, calculate_max_exposure, snr_full
-from seestar_site import DarkWindow, local_iso, min_altitude_deg
+from seestar_core import SEESTAR, choose_exposure, snr_full
+from seestar_site import DarkWindow, local_iso, altitude_range_deg, time_at_earth, typical_airmass
 
 VSX_URL = "https://www.aavso.org/vsx/index.php"
 
-# name, RA(deg), Dec(deg), V_mag, period(d), epoch(JD),
-# depth_primary(mag), dur_frac (eclipse duration / period), type_label
+LIST_FILE = Path(__file__).resolve().parent / "docs" / "data" / "binaries.json"   # refreshed weekly by GitHub
+
+# Eclipse length as a share of the period where the catalogue gives none: detached (EA), stretched (EB), touching (EW) stars
+TYPICAL_SHARE = {"EA": 0.10, "EB": 0.20, "EW": 0.25}
+
+# name, RA(deg), Dec(deg), mag, period(d), epoch(HJD), depth_primary(mag), eclipse duration / period, label
+# Positions, periods and times: AAVSO VSX and the Krakow ephemerides, December 2026.
+# Durations from the published sizes of the stars. Only systems with an eclipse in visible light.
 COMPACT_SYSTEMS = [
-    # White dwarf + main-sequence eclipsing (WD+MS)
-    ("V471 Tau",      52.6858,  17.2441,  9.4, 0.5212, 2448612.4638, 0.55, 0.05, "WD+MS"),
-    ("HW Vir",       186.5917,  -7.5175, 10.8, 0.1167, 2446929.0977, 1.10, 0.07, "sdB+MS"),
-    ("HS 0705+6700", 107.2792,  66.9028, 14.7, 0.0957, 2451822.7406, 0.55, 0.06, "sdB+MS"),
-    ("IK Peg",       327.3671,  19.1487,  6.1, 21.722, 2450259.0960, 0.15, 0.008, "WD+MS"),
-    ("NN Ser",       148.1885,  12.7321, 16.5, 0.1301, 2447344.6230, 0.92, 0.02, "WD+MS"),
-    # Neutron star X-ray binary
-    ("HZ Her",       254.4575,  35.3422, 13.5, 1.7001, 2440946.4260, 1.50, 0.14, "NS+MS"),
-    ("V1341 Cyg",    326.1713,  38.3214, 14.7, 9.8444, 2440788.2000, 0.30, 0.05, "NS+MS"),
-    # Black-hole X-ray binaries
-    ("HDE 226868",   299.5904,  35.2016,  8.9, 5.5999, 2441163.5290, 0.08, 0.10, "BH+OB"),
-    ("KV UMa",       169.5454,  48.0367, 18.8, 0.1699, 2451773.3800, 0.05, 0.10, "BH+MS"),
-    ("V1033 Sco",    253.4863, -39.8458, 17.0, 2.6217, 2449838.8000, 0.20, 0.06, "BH+MS"),
+    ("HW Vir", 191.08434, -8.67135, 10.48, 0.1167195, 2452500.0552, 0.90, 0.126, "sdB+dM"),
+    ("V470 Cam (HS 0705+6700)", 107.67521, 66.92875, 14.56, 0.09564674, 2458070.3045, 1.15, 0.168, "sdB+dM"),
+    ("NY Vir", 204.70061, -2.03034, 13.30, 0.101015971, 2452500.0593, 0.92, 0.121, "sdB+dM"),
+    ("NN Ser", 238.23383, 12.91234, 16.75, 0.1300801154, 2447344.02577, 4.8, 0.058, "WD+dM"),
+    # The white dwarf gives only 2 % of the visible light, so the step is about 0.02 mag. The larger range
+    # in catalogues (9.2 to 9.7) comes from star spots.
+    ("V471 Tau", 57.60404, 17.24650, 9.24, 0.52118329, 2452500.3446, 0.021, 0.0642, "WD+K2V"),
+]
+
+# Famous pairs that were ranked here as eclipsing but have no eclipse in visible light
+NO_VISIBLE_ECLIPSE = [
+    ("Cyg X-1 (HDE 226868)", 8.9, "black hole and blue giant, varies by about 0.05 mag twice per 5.6 days"),
+    ("HZ Her", 13.5, "neutron star, eclipsed only in X-rays, varies by more than 1 mag in 1.7 days through X-ray heating"),
+    ("V1341 Cyg (Cyg X-2)", 14.7, "neutron star, small changes with the 9.8 day orbit"),
+    ("IK Peg", 6.1, "white dwarf, no eclipse, the bright star pulsates by a few hundredths of a magnitude"),
+    ("KV UMa", 18.8, "black hole, too faint, no eclipse"),
+    ("V1033 Sco", 17.0, "black hole, at most a grazing eclipse"),
 ]
 
 _MAG_RE = re.compile(r"\(?(-?\d+\.?\d*)\)?\s*([A-Za-z]*)")
@@ -52,6 +64,31 @@ def parse_mag(s):
 def is_eclipsing_type(vtype):
     tokens = re.split(r"[/|+:]", vtype or "")
     return any(tok.startswith(("EA", "EB", "EW")) for tok in tokens)
+
+
+def is_amplitude(s):
+    """VSX puts the brightness range in brackets when the faint limit itself is not known: '(0.54) V'."""
+    return (s or "").strip().startswith("(")
+
+
+def typical_share(vtype):
+    for kind in ("EW", "EB"):
+        if kind in (vtype or ""):
+            return TYPICAL_SHARE[kind]
+    return TYPICAL_SHARE["EA"]
+
+
+def load_star_list(bright_limit: float, faint_limit: float) -> Tuple[List[tuple], str]:
+    """All eclipsing binaries brighter than mag 12.5 from the list that comes with the app (rows as in `query_vsx`)
+    and the date of the list. Covers the whole sky, unlike the live cone search."""
+    d = json.loads(LIST_FILE.read_text(encoding="utf-8"))
+    own = {re.sub(r"^V0+", "V", c[0].split(" (")[0]) for c in COMPACT_SYSTEMS}
+    rows = []
+    for r in (dict(zip(d["cols"], x)) for x in d["rows"]):
+        name = re.sub(r"^V0+(?=\d)", "V", r["name"])
+        if bright_limit <= r["mag"] <= faint_limit and name not in own:
+            rows.append((name, r["ra"], r["dec"], r["mag"], r["period"], r["epoch"], r["amp"], r["share"] or typical_share(r["type"]), r["type"]))
+    return rows, d["updated"]
 
 
 def vsx_cone_for_site(dark_window: DarkWindow, min_alt_eb: float) -> Tuple[float, float, float]:
@@ -112,9 +149,9 @@ def query_vsx(ra_center: float, dec_center: float, radius_deg: float,
             continue
         maxmag, band1 = parse_mag(obj.findtext("MaxMag", ""))
         minmag, band2 = parse_mag(obj.findtext("MinMag", ""))
-        if maxmag is None or minmag is None or band1 != band2:
+        if maxmag is None or minmag is None or (band1 != band2 and not is_amplitude(obj.findtext("MinMag", ""))):
             continue
-        amp = minmag - maxmag
+        amp = minmag if is_amplitude(obj.findtext("MinMag", "")) else minmag - maxmag
         if not all(np.isfinite(v) for v in (ra, dec, per, ep, maxmag, amp)):
             continue
         if per <= 0 or amp < 0:
@@ -124,9 +161,9 @@ def query_vsx(ra_center: float, dec_center: float, radius_deg: float,
         try:
             dur_frac = float(obj.findtext("EclipseDuration", "")) / 100.0
             if not (0 < dur_frac < 1):
-                dur_frac = 0.08
+                dur_frac = typical_share(vtype)
         except (TypeError, ValueError):
-            dur_frac = 0.08
+            dur_frac = typical_share(vtype)
         rows.append((obj.findtext("Name", "?"), ra, dec, maxmag, per, ep, amp, dur_frac, vtype))
 
     return rows, used_radius
@@ -160,6 +197,7 @@ class EclipseCandidate:
     exp: float
     snr5: float
     score: float
+    saturated: bool = False
 
 
 def find_tonight_eclipses(vsx_rows: List[tuple], dark_window: DarkWindow,
@@ -192,20 +230,23 @@ def find_tonight_eclipses(vsx_rows: List[tuple], dark_window: DarkWindow,
         if not (min_dur_eb <= dur_h <= max_dur_eb):
             continue
 
-        for mid_jd in eclipses_tonight(ep_jd, per, dur_frac, ds_jd, de_jd):
+        # 0.01 d margin: the catalogue time still has to be converted to the time seen on Earth
+        for cat_jd in eclipses_tonight(ep_jd, per, dur_frac, ds_jd - 0.01, de_jd + 0.01):
+            mid_jd = time_at_earth(cat_jd, coord, utc_based=True)
             t1j = mid_jd - per * dur_frac / 2.0
             t4j = mid_jd + per * dur_frac / 2.0
             ot0 = max(t1j, ds_jd)
             ot1 = min(t4j, de_jd)
             if ot1 <= ot0:
                 continue
-            alt = min_altitude_deg(coord, ot0, ot1, obs_loc)
+            alt, alt_top = altitude_range_deg(coord, ot0, ot1, obs_loc)
             if alt < min_alt_eb:
                 continue
 
             frac = (ot1 - ot0) / (t4j - t1j)
-            exp = max(1.0, min(calculate_max_exposure(vmag, instrument) * 0.8, 60.0))
-            snr5 = snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument) * np.sqrt(300.0 / exp)
+            exp, saturated = choose_exposure(vmag, instrument, sky_mag_obs)
+            snr5 = snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument,
+                            airmass=typical_airmass((alt + alt_top) / 2), height_m=dark_window.site.elev_m) * np.sqrt(300.0 / exp)
             dep_frac = 1.0 - 10 ** (-0.4 * depth_mag)
             score = dep_frac * min(snr5, 1000) / 100 * frac * np.sin(np.radians(alt))
 
@@ -213,7 +254,7 @@ def find_tonight_eclipses(vsx_rows: List[tuple], dark_window: DarkWindow,
                 name=name, label=label, vmag=vmag, coord=coord,
                 tmid_jd=mid_jd, t1_jd=t1j, t4_jd=t4j,
                 dur_h=dur_h, per=per, depth_mag=depth_mag, dep_frac=dep_frac,
-                alt=alt, frac=frac, exp=exp, snr5=snr5, score=score,
+                alt=alt, frac=frac, exp=exp, snr5=snr5, score=score * (0.01 if saturated else 1), saturated=saturated,
             ))
 
     seen = {}
@@ -259,7 +300,7 @@ def build_eb_figures(top: List[EclipseCandidate], dark_window: DarkWindow,
     for ax, c in zip(axes, top):
         dur_h, exp, vmag, dep = c.dur_h, c.exp, c.vmag, c.dep_frac
         half_dur = dur_h / 2.0
-        ing_h = half_dur * 0.15
+        ing_h = half_dur * (0.95 if any(x in c.label for x in ("EW", "EB", "sdB")) else 0.15 if "WD" in c.label else 0.6)
 
         obs_h = dur_h + 1.0
         n_f = int(obs_h * 3600 / exp) + 1
@@ -268,7 +309,8 @@ def build_eb_figures(top: List[EclipseCandidate], dark_window: DarkWindow,
 
         flux_m = trap_model(t_h, half_dur, dep, ing_h)
 
-        sigma = 1.0 / snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument)
+        sigma = 1.0 / snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument,
+                               airmass=typical_airmass(c.alt), height_m=dark_window.site.elev_m)
         flux_o = flux_m + rng_eb.normal(0.0, sigma, n_f)
 
         b_edges = np.arange(t_m[0], t_m[-1] + bin_min_eb, bin_min_eb)
@@ -292,7 +334,7 @@ def build_eb_figures(top: List[EclipseCandidate], dark_window: DarkWindow,
         ax.errorbar(t_m, flux_o, yerr=sigma, fmt=".", ms=1.5,
                      color="0.70", elinewidth=0.2, alpha=0.22, zorder=1)
         ax.errorbar(b_ctrs, bfl, yerr=ber, fmt="o", ms=4.5, color="steelblue",
-                     capsize=2.5, elinewidth=1.1, zorder=3, label=f"{bin_min_eb:.0f}-min bins")
+                     capsize=2.5, elinewidth=1.1, zorder=3, label=f"{bin_min_eb:g}-min bins")
         ax.plot(t_m, flux_m, "r-", lw=2.0, zorder=4, label="Model (trapezoidal)")
 
         flat_m = (half_dur - ing_h) * 60

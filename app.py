@@ -13,9 +13,11 @@ import matplotlib
 matplotlib.use("Agg")
 
 import streamlit as st
+from astropy.time import Time
 
-from seestar_core import SEESTAR_CAMERA, SEESTAR_OTA, Camera, Instrument, OTA
-from seestar_eb import build_eb_figures, find_tonight_eclipses, query_vsx, vsx_cone_for_site
+from seestar_core import SEESTAR_CAMERA, SEESTAR_OTA, Camera, Instrument, OTA, calculate_max_exposure
+from seestar_eb import (NO_VISIBLE_ECLIPSE, build_eb_figures, find_tonight_eclipses, load_star_list, query_vsx,
+                        vsx_cone_for_site)
 from seestar_lightcurve import simulate_transit
 from seestar_site import Site, compute_dark_window, is_valid_tz, local_iso
 from seestar_snr import build_snr_overview_figure
@@ -61,13 +63,13 @@ if "site" not in st.session_state:
 OTA_PRESETS = {
     "Seestar S50": SEESTAR_OTA,
     "Taunus Westkuppel (PlaneWave CDK12.5, f/8)": OTA(
-        name="Taunus Westkuppel CDK12.5", aperture_mm=317.5, focal_length_mm=2531.0),
+        name="Taunus Westkuppel CDK12.5", aperture_mm=317.5, focal_length_mm=2531.0, fwhm_arcsec=3.0),
     "Taunus Ostkuppel 60cm (primary focus, f/3.3)": OTA(
-        name="Taunus Ostkuppel 60cm (primary)", aperture_mm=600.0, focal_length_mm=2000.0),
+        name="Taunus Ostkuppel 60cm (primary)", aperture_mm=600.0, focal_length_mm=2000.0, fwhm_arcsec=3.0),
     "Taunus Ostkuppel 60cm (secondary focus, f/10)": OTA(
-        name="Taunus Ostkuppel 60cm (secondary)", aperture_mm=600.0, focal_length_mm=6000.0),
+        name="Taunus Ostkuppel 60cm (secondary)", aperture_mm=600.0, focal_length_mm=6000.0, fwhm_arcsec=3.0),
     "MPO61 RCOS 610 24\" (f/7.9)": OTA(
-        name="MPO61 RCOS 610", aperture_mm=609.6, focal_length_mm=4814.0),
+        name="MPO61 RCOS 610", aperture_mm=609.6, focal_length_mm=4814.0, fwhm_arcsec=2.5),
 }
 
 CAMERA_PRESETS = {
@@ -134,8 +136,11 @@ def show_weather(dark_window):
     """Fetch + display the cloud cover / precipitation / temperature forecast
     for tonight's dark window. Shared by the transits and EB pages."""
     forecast = cached_fetch_hourly_forecast(dark_window.site.lat, dark_window.site.lon)
-    summary = summarize_dark_window_weather(forecast, dark_window)
     st.subheader("Weather forecast")
+    if forecast is None:
+        st.info("The weather service (Open-Meteo) did not answer. The search below works without it.")
+        return
+    summary = summarize_dark_window_weather(forecast, dark_window)
     if summary is None:
         st.info("No forecast hours fall within tonight's dark window.")
         return
@@ -250,7 +255,7 @@ LIGHTCURVE_PRESETS = {
     "K2-18 b": dict(star_mag=13.48, k=0.0538, b_imp=0.65, t14_h=2.97, u1=0.30, u2=0.28),
     # Habitable-zone sub-Neptune (JWST H2O/DMS target); Dec +7.6, well placed from mid-north.
     "LTT 1445 A b": dict(star_mag=11.22, k=0.0451, b_imp=0.17, t14_h=1.37, u1=0.30, u2=0.28),
-    # Closest Earth-sized (1.3 Re) transiting rocky planet; Dec -16.3, low but reachable.
+    # Nearby (22 light years) rocky planet of 1.3 Re; Dec -16.6, low but reachable.
     "GJ 1214 b": dict(star_mag=14.71, k=0.1159, b_imp=0.264, t14_h=0.870, u1=0.30, u2=0.28),
     # Classic amateur-reachable sub-Neptune, deep 1.3% transit; Dec +4.9.
     "TRAPPIST-1 b": dict(star_mag=18.80, k=0.0859, b_imp=0.095, t14_h=0.601, u1=0.30, u2=0.28),
@@ -277,7 +282,7 @@ def page_lightcurve_simulator():
         k = st.number_input("Planet/star radius ratio (Rp/Rs)", value=preset.get("k", 0.1508),
                              min_value=0.001, max_value=0.9, format="%.4f")
         b_imp = st.number_input("Impact parameter", value=preset.get("b_imp", 0.147),
-                                 min_value=0.0, max_value=1.5, format="%.3f")
+                                 min_value=0.0, max_value=1.8, format="%.3f")
         t14_h = st.number_input("Transit duration T14 (h)", value=preset.get("t14_h", 3.07),
                                  min_value=0.05, format="%.2f")
     with c2:
@@ -295,8 +300,15 @@ def page_lightcurve_simulator():
         import numpy as _np
         seed = int(_np.random.default_rng().integers(0, 1_000_000))
 
-    if k >= 1 - b_imp and b_imp < 1:
+    if b_imp >= 1 + k:
+        st.error("With these values the planet misses its star (impact parameter must be smaller than 1 + Rp/Rs).")
+        return
+    if b_imp > 1 - k:
         st.warning("This is a grazing transit (b >= 1-K); the flat bottom (T2-T3) will vanish.")
+
+    t_sat = calculate_max_exposure(star_mag, instrument, safety_factor=1.0, sky_mag_arcsec2=sky_mag)
+    if exposure_s > t_sat:
+        st.warning(f"The star saturates at {exposure_s:.0f} s. Its brightness can only be measured below about {t_sat:.1f} s.")
 
     if st.button("Simulate", type="primary"):
         result = simulate_transit(star_mag=star_mag, k=k, b_imp=b_imp, t14_h=t14_h,
@@ -333,8 +345,8 @@ def page_tonight_transits():
     c1, c2, c3 = st.columns(3)
     min_alt = c1.slider("Min. altitude throughout transit (deg)", 0.0, 80.0, 35.0, 1.0)
     bright_limit = c1.number_input("Bright limit (V mag, may saturate below)", value=5.5, format="%.1f")
-    faint_limit = c2.number_input("Faint limit (V mag, poor SNR above)", value=10.5, format="%.1f")
-    min_depth = c2.number_input("Min. transit depth (%)", value=1.5, min_value=0.0, format="%.2f")
+    faint_limit = c2.number_input("Faint limit (V mag, poor SNR above)", value=12.5, format="%.1f")
+    min_depth = c2.number_input("Min. transit depth (%)", value=1.0, min_value=0.0, format="%.2f")
     st.session_state.setdefault("transits_sky_mag", site.sky_mag)
     sky_mag_obs = c3.number_input("Sky brightness at your site (mag/arcsec2)",
                                    format="%.2f", key="transits_sky_mag",
@@ -395,7 +407,10 @@ def page_tonight_transits():
             "Depth %": round(c.dep_pct, 2), "Duration (h)": round(c.dur, 1),
             "Min alt (deg)": round(c.alt, 0), "Coverage %": round(c.frac * 100, 0),
             "SNR/5min": round(c.snr5, 0),
-            "Mid-transit (UTC)": c.tmid_jd,
+            "Mid-transit (UTC)": Time(c.tmid_jd, format="jd", scale="tdb").utc.iso[:16],
+            f"Mid-transit ({site.tz})": local_iso(Time(c.tmid_jd, format="jd", scale="tdb"), site.tz),
+            "Time error (min)": None if c.late_min is None else round(c.late_min, 1),
+            "Exposure (s)": "saturates" if c.saturated else f"{c.exp:.0f}",
         } for c in top], hide_index=True)
 
         fig = build_transit_figures(top, dark_window, sky_mag_obs, instrument=instrument)
@@ -408,9 +423,8 @@ def page_tonight_transits():
 # =============================================================================
 def page_tonight_eb():
     st.header("Tonight's Best Eclipsing Binaries & Compact-Object Systems")
-    st.caption("Queries AAVSO VSX live (cone search around zenith) plus a curated list of "
-               "compact-object eclipsing systems (WD/NS/BH), ranked for your site tonight. "
-               "The VSX query can take 1-2 minutes in dense fields.")
+    st.caption("Ranks eclipsing binaries from the AAVSO VSX catalogue, plus a few pairs with a white dwarf or hot "
+               "subdwarf, for your site tonight.")
 
     site = site_form("eb")
     instrument = instrument_form("eb")
@@ -419,7 +433,7 @@ def page_tonight_eb():
     min_depth_eb = c1.number_input("Min. primary eclipse depth (mag)", value=0.01, min_value=0.0, format="%.3f")
     max_period_eb = c1.number_input("Max. period (days)", value=365.0, min_value=0.01, format="%.1f")
     min_dur_eb_min = c2.number_input("Min. eclipse duration (min)", value=5.0, min_value=0.1, format="%.1f")
-    max_dur_eb = c2.number_input("Max. eclipse duration (h)", value=2.0, min_value=0.1, format="%.2f")
+    max_dur_eb = c2.number_input("Max. eclipse duration (h)", value=5.0, min_value=0.1, format="%.2f")
     min_alt_eb = c3.slider("Min. altitude throughout eclipse (deg)", 0.0, 80.0, 50.0, 1.0,
                             help="Kept high by default: AAVSO VSX reliably times out above "
                                  "~45-50 deg cones on dense fields.")
@@ -431,7 +445,14 @@ def page_tonight_eb():
                                       help="Prefilled from the preset observatory; edit freely for tonight's "
                                            "actual conditions (moon phase, haze, etc).")
     n_top_eb = st.slider("Number of candidates to show", 1, 20, 10)
-    include_compact = st.checkbox("Include curated compact-object systems (WD/NS/BH)", value=True)
+    include_compact = st.checkbox("Include pairs with a white dwarf or hot subdwarf", value=True)
+    live = st.checkbox("Ask AAVSO VSX live instead of using the stored list", value=False,
+                       help="The stored list covers the whole sky down to magnitude 12.5 and is refreshed every week. "
+                            "The live search also finds fainter stars, but takes 1-2 minutes and only looks around "
+                            "the zenith at the middle of the night.")
+    with st.expander("Famous pairs without an eclipse in visible light"):
+        for n, m, t in NO_VISIBLE_ECLIPSE:
+            st.markdown(f"**{n}**, mag {m}: {t}")
 
     if st.button("Search tonight's eclipsing binaries", type="primary"):
         dark_window = compute_dark_window(site)
@@ -449,9 +470,14 @@ def page_tonight_eb():
 
         show_weather(dark_window)
 
-        ra_center, dec_center, radius_deg = vsx_cone_for_site(dark_window, min_alt_eb)
-        vsx_rows, used_radius = cached_query_vsx(ra_center, dec_center, radius_deg,
-                                                  bright_limit_eb, faint_limit_eb)
+        if live:
+            ra_center, dec_center, radius_deg = vsx_cone_for_site(dark_window, min_alt_eb)
+            vsx_rows, used_radius = cached_query_vsx(ra_center, dec_center, radius_deg,
+                                                      bright_limit_eb, faint_limit_eb)
+        else:
+            vsx_rows, stand = load_star_list(bright_limit_eb, faint_limit_eb)
+            st.caption(f"Star list of {stand}, complete down to magnitude 12.5.")
+            used_radius = radius_deg = 90.0
         if used_radius is None:
             st.warning("AAVSO VSX unreachable even at the smallest retry radius - "
                        "falling back to the curated compact-object list only.")
@@ -459,7 +485,7 @@ def page_tonight_eb():
             st.info(f"Had to shrink the search cone to r={used_radius:.0f} deg "
                     f"(target was {radius_deg:.0f} deg) - AAVSO couldn't finish the full "
                     f"query tonight, so coverage is reduced.")
-        st.write(f"{len(vsx_rows)} eclipsing-type variables retrieved from VSX.")
+        st.write(f"{len(vsx_rows)} eclipsing binaries in this brightness range.")
 
         top = find_tonight_eclipses(
             vsx_rows, dark_window,
@@ -481,7 +507,9 @@ def page_tonight_eb():
             "Period (d)": round(c.per, 3),
             "Min alt (deg)": round(c.alt, 0), "Coverage %": round(c.frac * 100, 0),
             "SNR/5min": round(c.snr5, 0),
-            "Mid-eclipse (UTC)": c.tmid_jd,
+            "Mid-eclipse (UTC)": Time(c.tmid_jd, format="jd", scale="tdb").utc.iso[:16],
+            f"Mid-eclipse ({site.tz})": local_iso(Time(c.tmid_jd, format="jd", scale="tdb"), site.tz),
+            "Exposure (s)": "saturates" if c.saturated else f"{c.exp:.0f}",
         } for c in top], hide_index=True)
 
         fig = build_eb_figures(top, dark_window, sky_mag_obs_eb, instrument=instrument)

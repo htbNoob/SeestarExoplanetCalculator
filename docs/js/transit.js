@@ -10,8 +10,8 @@ export function loss(z, k, u1, u2) {
 /* Geometry from radius ratio, impact parameter and total duration (h). ok is false when the planet misses the star */
 export function geometry(k, b, t14) { const d2 = (1 + k) ** 2 - b * b; if (!(d2 > 0) || !(t14 > 0)) return { ok: false }; const path = Math.sqrt(d2), in2 = (1 - k) ** 2 - b * b, t23 = in2 > 0 ? t14 * Math.sqrt(in2) / path : 0; return { ok: true, path, t14, t23, ingress: (t14 - t23) / 2, grazing: in2 <= 0, z: t => Math.hypot(b, 2 * t / t14 * path) }; }
 export const transitFlux = (k, b, t14, u1, u2) => { const g = geometry(k, b, t14); return t => g.ok ? 1 - loss(g.z(t), k, u1, u2) : 1; };
-/* Eclipse of a binary: a dip with straight flanks. ing: share of the half duration that the flank takes */
-export const eclipseFlux = (depth, dur, ing = 0.5) => { const h = dur / 2, i = h * ing; return t => { const a = Math.abs(t); return a >= h ? 1 : a <= h - i ? 1 - depth : 1 - depth * (h - a) / i; }; };
+/* Eclipse of a binary. ing: share of the half duration that the flank takes. Stars that touch or almost fill the dip get a round one */
+export const eclipseFlux = (depth, dur, ing = 0.5) => { const h = dur / 2, i = h * ing; return t => { const a = Math.abs(t); return a >= h ? 1 : ing >= 0.9 ? 1 - depth * (0.5 + 0.5 * Math.cos(Math.PI * a / h)) : a <= h - i ? 1 - depth : 1 - depth * (h - a) / i; }; };
 export const magToDepth = m => 1 - 10 ** (-0.4 * m);
 export const depthToMag = d => -2.5 * Math.log10(1 - d);
 /* Limb darkening of a star seen in green light, a rough guide by temperature (after Claret's tables) */

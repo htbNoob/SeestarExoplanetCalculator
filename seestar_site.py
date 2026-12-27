@@ -50,8 +50,13 @@ def compute_dark_window(site: Site, horizon_deg: float = -12.0, scan_hours: floa
         idx0 = int(np.argmax(dark))
         tail = dark[idx0:]
         idx1 = idx0 + (len(tail) - 1 if tail.all() else int(np.argmax(~tail)) - 1)
-        dark_start = t_arr[idx0]
-        dark_end = t_arr[idx1]
+        def crossing(i):
+            """moment between scan points i and i + 1 at which the sun passes the limit"""
+            f = (horizon_deg - sun_alt[i]) / (sun_alt[i + 1] - sun_alt[i])
+            return t_arr[i] + f * (t_arr[i + 1] - t_arr[i])
+
+        dark_start = t_arr[0] if idx0 == 0 else crossing(idx0 - 1)
+        dark_end = t_arr[idx1] if idx1 + 1 >= len(t_arr) else crossing(idx1)
         placeholder = False
     else:
         dark_start, dark_end = now, now + 8 * u.hour
@@ -68,10 +73,24 @@ def compute_dark_window(site: Site, horizon_deg: float = -12.0, scan_hours: floa
     )
 
 
-def min_altitude_deg(coord, t0_jd, t1_jd, obs_loc, n=10) -> float:
-    """Minimum altitude (deg) of `coord` between two JD times, as seen from `obs_loc`."""
+def time_at_earth(catalogue_jd, coord, utc_based=False):
+    """Catalogue time (for the centre of the solar system) to the time an observer on Earth sees it, as JD in TDB.
+
+    Exoplanet archives give BJD in TDB. Variable-star catalogues give HJD, usually counted in UTC
+    (`utc_based=True`). The difference is up to 8.3 minutes and depends on star and season."""
+    t = Time(catalogue_jd, format="jd", scale="utc" if utc_based else "tdb", location=EarthLocation.from_geocentric(0, 0, 0, unit=u.m))
+    return float(t.tdb.jd - t.light_travel_time(coord, "heliocentric" if utc_based else "barycentric").to_value(u.day))
+
+
+def typical_airmass(alt_deg):
+    return float(1 / np.sin(np.radians(max(5.0, alt_deg))))
+
+
+def altitude_range_deg(coord, t0_jd, t1_jd, obs_loc, n=11) -> tuple:
+    """Lowest and highest altitude (deg) of `coord` between two JD times (TDB), as seen from `obs_loc`."""
     tt = Time(np.linspace(t0_jd, t1_jd, n), format="jd", scale="tdb")
-    return float(coord.transform_to(AltAz(obstime=tt, location=obs_loc)).alt.deg.min())
+    alt = coord.transform_to(AltAz(obstime=tt, location=obs_loc)).alt.deg
+    return float(alt.min()), float(alt.max())
 
 
 def is_valid_tz(tz_name: str) -> bool:
@@ -89,6 +108,6 @@ def local_iso(t: Time, tz_name: str) -> str:
     Falls back to UTC (with a trailing " UTC") if `tz_name` isn't recognized.
     """
     try:
-        return t.to_datetime(timezone=ZoneInfo(tz_name)).strftime("%Y-%m-%d %H:%M")
+        return t.utc.to_datetime(timezone=ZoneInfo(tz_name)).strftime("%Y-%m-%d %H:%M")
     except (ZoneInfoNotFoundError, ValueError):
         return t.utc.iso[:16] + " UTC"

@@ -11,8 +11,9 @@ from astropy.coordinates import SkyCoord
 from astropy.time import Time
 import astropy.units as u
 
-from seestar_core import SEESTAR, calculate_max_exposure, snr_full
-from seestar_site import DarkWindow, local_iso, min_altitude_deg
+from seestar_core import SEESTAR, choose_exposure, snr_full
+from seestar_model import transit_flux
+from seestar_site import DarkWindow, local_iso, altitude_range_deg, time_at_earth, typical_airmass
 
 ARCHIVE_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 EARTH_RADIUS_IN_SUN = 0.009157683   # R_earth / R_sun, for deriving Rp/Rs where not given directly
@@ -36,7 +37,7 @@ def fetch_transiting_planets(bright_limit: float, faint_limit: float, min_depth_
     request, so callers can show a friendly notice instead of a raw traceback."""
     adql = (
         "SELECT pl_name,hostname,ra,dec,sy_vmag,"
-        "pl_orbper,pl_tranmid,pl_trandur,pl_trandep,pl_ratror,pl_imppar "
+        "pl_orbper,pl_orbpererr1,pl_tranmid,pl_tranmiderr1,pl_trandur,pl_trandep,pl_ratror,pl_imppar "
         "FROM pscomppars "
         "WHERE tran_flag=1 "
         "AND pl_orbper IS NOT NULL AND pl_tranmid IS NOT NULL "
@@ -72,7 +73,7 @@ def fetch_toi_candidates(bright_limit: float, faint_limit: float, min_depth_pct:
     disp_list = ",".join(f"'{d}'" for d in dispositions)
     adql = (
         "SELECT toi,tid,ra,dec,st_tmag,"
-        "pl_orbper,pl_tranmid,pl_trandurh,pl_trandep,pl_rade,st_rad,tfopwg_disp "
+        "pl_orbper,pl_orbpererr1,pl_tranmid,pl_tranmiderr1,pl_trandurh,pl_trandep,pl_rade,st_rad,tfopwg_disp "
         "FROM toi "
         "WHERE pl_orbper IS NOT NULL AND pl_tranmid IS NOT NULL "
         "AND pl_trandurh IS NOT NULL AND pl_trandep IS NOT NULL AND st_tmag IS NOT NULL "
@@ -107,6 +108,7 @@ def fetch_toi_candidates(bright_limit: float, faint_limit: float, min_depth_pct:
             "sy_vmag": r["st_tmag"],                         # TESS mag used as a V-mag proxy
             "pl_orbper": r["pl_orbper"],
             "pl_tranmid": r["pl_tranmid"],
+            "pl_orbpererr1": r["pl_orbpererr1"], "pl_tranmiderr1": r["pl_tranmiderr1"],
             "pl_trandur": r["pl_trandurh"],
             "pl_trandep": str(dep_ppm / 1e4),                # ppm -> % to match pscomppars units
             "pl_ratror": str(k),
@@ -145,6 +147,8 @@ class TransitCandidate:
     snr5: float
     score: float
     source: str = "Confirmed"
+    saturated: bool = False
+    late_min: Optional[float] = None   # 1-sigma error of the predicted time in minutes
 
 
 def find_tonight_transits(planets: List[dict], dark_window: DarkWindow,
@@ -162,6 +166,7 @@ def find_tonight_transits(planets: List[dict], dark_window: DarkWindow,
         vmag = sfloat(p["sy_vmag"]); ra = sfloat(p["ra"])
         dec = sfloat(p["dec"]); k = sfloat(p["pl_ratror"])
         bimp = sfloat(p["pl_imppar"], 0.0)
+        e_t0, e_per = sfloat(p.get("pl_tranmiderr1")), sfloat(p.get("pl_orbpererr1"))
 
         if None in (t0, per, dur, dep, vmag, ra, dec, k) or k <= 0:
             continue
@@ -169,20 +174,23 @@ def find_tonight_transits(planets: List[dict], dark_window: DarkWindow,
 
         coord = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
 
-        for mid_jd in transits_tonight(t0, per, dur, ds_jd, de_jd):
+        # 0.01 d margin: the catalogue time still has to be converted to the time seen on Earth
+        for cat_jd in transits_tonight(t0, per, dur, ds_jd - 0.01, de_jd + 0.01):
+            mid_jd = time_at_earth(cat_jd, coord)
             t1j = mid_jd - dur / 48.0
             t4j = mid_jd + dur / 48.0
             ot0 = max(t1j, ds_jd)
             ot1 = min(t4j, de_jd)
             if ot1 <= ot0:
                 continue
-            alt = min_altitude_deg(coord, ot0, ot1, obs_loc)
+            alt, alt_top = altitude_range_deg(coord, ot0, ot1, obs_loc)
             if alt < min_alt:
                 continue
 
             frac = (ot1 - ot0) / (t4j - t1j)
-            exp = max(1.0, min(calculate_max_exposure(vmag, instrument) * 0.8, 60.0))
-            snr5 = snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument) * np.sqrt(300.0 / exp)
+            exp, saturated = choose_exposure(vmag, instrument, sky_mag_obs)
+            snr5 = snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument,
+                            airmass=typical_airmass((alt + alt_top) / 2), height_m=dark_window.site.elev_m) * np.sqrt(300.0 / exp)
             dep_pct = dep
             score = dep_pct * min(snr5, 1000) / 100 * frac * np.sin(np.radians(alt))
 
@@ -190,8 +198,10 @@ def find_tonight_transits(planets: List[dict], dark_window: DarkWindow,
                 name=p["pl_name"], host=p["hostname"], vmag=vmag, coord=coord,
                 tmid_jd=mid_jd, t1_jd=t1j, t4_jd=t4j,
                 dur=dur, dep_pct=dep_pct, k=k, bimp=bimp,
-                alt=alt, frac=frac, exp=exp, snr5=snr5, score=score,
-                source=p.get("source", "Confirmed"),
+                alt=alt, frac=frac, exp=exp, snr5=snr5, score=score * (0.01 if saturated else 1),
+                source=p.get("source", "Confirmed"), saturated=saturated,
+                late_min=(None if e_t0 is None and e_per is None else
+                          float(np.hypot(e_t0 or 0.0, (e_per or 0.0) * round((cat_jd - t0) / per)) * 1440)),
             ))
 
     seen = {}
@@ -211,14 +221,7 @@ def build_transit_figures(top: List[TransitCandidate], dark_window: DarkWindow,
 
     ds_jd, de_jd = dark_window.ds_jd, dark_window.de_jd
 
-    ng = 160
-    xg = np.linspace(-1.0, 1.0, ng)
-    Xg, Yg = np.meshgrid(xg, xg)
-    Rg = np.sqrt(Xg ** 2 + Yg ** 2)
-    mu = np.where(Rg <= 1, np.sqrt(np.clip(1 - Rg ** 2, 0, None)), 0.0)
     u1d, u2d = 0.40, 0.27
-    I_d = np.where(Rg <= 1, 1 - u1d * (1 - mu) - u2d * (1 - mu) ** 2, 0.0)
-    I_dt = I_d.sum()
 
     rng = np.random.default_rng(seed)
     n_tp = len(top)
@@ -244,18 +247,10 @@ def build_transit_figures(top: List[TransitCandidate], dark_window: DarkWindow,
         t_h = np.linspace(-obs_h / 2, obs_h / 2, n_f)
         t_m = t_h * 60
 
-        z_arr = np.sqrt(bimp ** 2 + (2.0 * t_h / dur * dn) ** 2)
-        flux_m = np.ones(n_f)
-        batch = 50
-        for i0 in range(0, n_f, batch):
-            zb = z_arr[i0:i0 + batch]
-            if np.all(zb >= 1.0 + k):
-                continue
-            d2 = (Xg[:, :, None] - zb[None, None, :]) ** 2 + Yg[:, :, None] ** 2
-            blk = np.sum(I_d[:, :, None] * (d2 <= k ** 2), axis=(0, 1))
-            flux_m[i0:i0 + batch] = 1.0 - blk / I_dt
+        flux_m = transit_flux(t_h, k, bimp, dur, u1d, u2d)
 
-        sigma = 1.0 / snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument)
+        sigma = 1.0 / snr_full(vmag, exp, sky_mag_arcsec2=sky_mag_obs, instrument=instrument,
+                               airmass=typical_airmass(c.alt), height_m=dark_window.site.elev_m)
         flux_o = flux_m + rng.normal(0.0, sigma, n_f)
 
         b_edges = np.arange(t_m[0], t_m[-1] + bin_min, bin_min)

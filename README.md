@@ -1,8 +1,47 @@
-# Seestar Exoplanet Transit Observation Planner
+# Seestar Exoplanet Calculator
 
-A Streamlit web app for planning and simulating exoplanet transit (and eclipsing-binary) observations — built around the **ZWO Seestar S50** but extensible to other telescope + camera combinations (see "Instrument model" below).
+Which planet transits and star eclipses can your telescope catch tonight, and how clearly will you see them? Built around the **ZWO Seestar S50**, with presets for larger telescopes.
 
-Four interactive tools in one app (`app.py`), backed by a set of plain-Python calculation modules (`seestar_*.py`).
+**Open the web app: https://htbnoob.github.io/SeestarExoplanetCalculator/**
+
+![The night at a glance](docs/preview.jpg)
+
+It runs completely in the browser, on computers, tablets and phones. Nothing to install, no server, no account.
+
+| Tool | What it does |
+|------|--------------|
+| **Tonight** | A picture of your night from sunset to sunrise with twilight, moon, clouds and the height of every candidate. Below it the ranked planet transits or eclipsing binaries with start, middle and end in local time, the expected light curve, and a calendar entry |
+| **Light curve** | Simulates the measurement of one transit, for any of about 760 planets or your own values, and shows where the noise comes from |
+| **Signal to noise** | How precisely you can measure a star, by exposure, brightness and sky |
+| **How it works** | The method, its limits and the sources |
+
+Three colour schemes: dusk, day, and night vision (red only).
+
+## How the web app is built
+
+Plain HTML, CSS and JavaScript in `docs/`, served by GitHub Pages. No build step, no libraries. To try it locally, run `python -m http.server` in `docs/` and open `http://localhost:8000`.
+
+| File | Contents |
+|------|----------|
+| `docs/js/photometry.js` | Telescopes, cameras, exposure, noise, moonlight |
+| `docs/js/transit.js` | Light curves of transits and eclipses |
+| `docs/js/sky.js` | Sun, moon, twilight, heights, conversion of catalogue times to times on Earth |
+| `docs/js/search.js` | Finds and ranks the events of a night |
+| `docs/js/draw.js`, `docs/js/app.js` | Charts and page |
+| `docs/data/*.json` | Star lists |
+| `scripts/update_catalogues.py` | Fetches the star lists. A GitHub job runs it every Monday (`.github/workflows/catalogues.yml`) |
+
+**Data:** transit times from [ExoClock](https://www.exoclock.space) (CC BY 4.0), eclipsing binaries from the [AAVSO VSX](https://www.aavso.org/vsx/) through VizieR, eclipse times from the [Kraków ephemerides](https://www.as.up.krakow.pl/ephem/) (J. M. Kreiner 2004, Acta Astronomica 54, 207), weather from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). GitHub does not run scheduled jobs in a repository without any activity for 60 days. If the date under the list gets old, start "Update star catalogues" once under *Actions*.
+
+**TESS candidates:** the NASA archive does not answer GitHub's computers, so the web app has no unconfirmed candidates. Run `python scripts/update_catalogues.py` on your own computer and commit `docs/data/toi.json`, and a switch for them appears.
+
+**Setting it up in a fork:** *Settings > Pages > Deploy from a branch*, branch `main`, folder `/docs`.
+
+---
+
+# The Python app
+
+The original Streamlit app is still here and uses the same formulas. For the same night both apps find the same events, with times within 3 seconds.
 
 ## Requirements
 
@@ -36,7 +75,7 @@ SNR as a function of exposure time, star magnitude, and sky brightness, for the 
 ### 2. Light Curve Simulator
 Simulates a single-target transit light curve: limb-darkened stellar disk, per-frame photon noise, binned overlay, residuals panel, and a stellar-disk diagram showing the planet's path. Inputs: star magnitude, Rp/Rs, impact parameter, T₁₄, limb-darkening coefficients, exposure time, sky brightness, observation window, bin width, and random seed.
 
-Includes presets for six well-established, northern-hemisphere-visible targets (parameters pulled live from the NASA Exoplanet Archive): HAT-P-32 b, HD 189733 b, HD 209458 b (the first transiting exoplanet ever discovered), WASP-33 b (bright, pulsating host star), WASP-12 b (famous inspiraling hot Jupiter), and Qatar-1 b (circumpolar from mid-northern latitudes, Dec +65°).
+Includes presets for twelve targets, from hot Jupiters such as HAT-P-32 b and HD 189733 b to small planets such as GJ 1214 b and TRAPPIST-1 b.
 
 ### 3. Tonight's Best Observable Transits
 Queries the [NASA Exoplanet Archive TAP service](https://exoplanetarchive.ipac.caltech.edu/TAP/sync) live (no API key needed), filters by your site's altitude/magnitude/depth constraints, and ranks candidates by depth × SNR × sky coverage × altitude. Plots simulated light curves for the top hits.
@@ -44,9 +83,7 @@ Queries the [NASA Exoplanet Archive TAP service](https://exoplanetarchive.ipac.c
 Optionally include **unverified TOI candidates** (TESS Objects of Interest — the same catalog ExoFOP-TESS serves) alongside confirmed planets via a checkbox. These are flagged separately in the results table and plot titles, since their transit parameters are less certain and some will turn out to be false positives.
 
 ### 4. Tonight's Best Eclipsing Binaries & Compact-Object Systems
-Queries [AAVSO VSX](https://www.aavso.org/vsx/) for eclipsing-type variables (EA/EB/EW) in a cone around your zenith at local midnight, plus a curated list of white-dwarf, neutron-star, and black-hole binaries (V471 Tau, HW Vir, HZ Her, Cyg X-1, and others) that's included regardless of live query results. Ranks and plots trapezoidal eclipse models for the top systems.
-
-**Note:** the VSX query can take 1–2 minutes on dense fields — this is a known server-side limitation (see comments in `seestar_eb.py`), not an app bug.
+Ranks the eclipsing binaries of the [AAVSO VSX](https://www.aavso.org/vsx/) for your site and plots eclipse models. By default it reads the list in `docs/data/binaries.json`, which covers the whole sky down to magnitude 12.5. Optionally it asks VSX live, which also finds fainter stars but takes 1-2 minutes and only covers the sky around the zenith at the middle of the night. A few pairs with a white dwarf or hot subdwarf are included as well.
 
 ### Observer site & local time
 Pages 3 & 4 share a site form (name, latitude, longitude, elevation, IANA timezone e.g. `Europe/Berlin`) persisted across both pages. Pick a preset observatory from the dropdown, or choose **Manual (custom location)** to type in your own coordinates:
@@ -63,13 +100,13 @@ Selecting a preset also prefills the "sky brightness" field on the transits/EB p
 "Tonight's dark window" is computed as the time the sun is below −12° (nautical twilight) at your site, shown in both UTC and your local timezone.
 
 ### Weather forecast
-Both "tonight" pages fetch an hourly cloud cover / precipitation probability / temperature / dew point / wind speed forecast for your site from [Open-Meteo](https://open-meteo.com) (free, no API key) and summarize it over just the dark-window hours: a Good/Fair/Poor rating (based on mean cloud cover and precipitation probability) plus a two-panel forecast chart with the dark window shaded. Cached for 30 minutes per site.
+Both "tonight" pages fetch an hourly cloud cover / precipitation probability / temperature / dew point / wind speed forecast for your site from [Open-Meteo](https://open-meteo.com) (free, no API key) and summarize it over just the dark-window hours: a Good/Fair/Poor rating (based on mean cloud cover and precipitation probability) plus a two-panel forecast chart with the dark window shaded. Cached for 30 minutes per site. If the service does not answer, the page says so and goes on.
 
 Light pollution is still a manual input (the "sky brightness" field) — there's no equivalent free live API for that; it would require bundling a static VIIRS-derived raster dataset, which is a bigger addition than this app currently needs.
 
 ## Instrument model
 
-Every page has an **Instrument** picker: pick an optical tube (aperture + focal length) and a camera (pixel size, full well, read noise, dark current, QE) independently, mix and match. The Seestar S50 is the reference/default and its numbers are unchanged from the original calculator; other instruments' flux zero point is derived by scaling the Seestar's empirical calibration by relative light-collecting power (aperture² × QE) — see `flux_zp_e_s()` in `seestar_core.py`.
+Every page has an **Instrument** picker: pick an optical tube (aperture + focal length) and a camera (pixel size, full well, read noise, dark current, QE) independently, mix and match. The Seestar S50 is the reference: a star of magnitude 5.25 fills its **brightest pixel** in about 1 s. That pixel holds about 18 % of the starlight (star images 5″ wide), the rest falls beside it. Other instruments are scaled by light-collecting power (aperture² × QE), and their own pixel size and star size decide when they saturate. See `flux_zp_e_s()` and `peak_fraction` in `seestar_core.py`.
 
 **Optical tubes:**
 
@@ -111,11 +148,12 @@ Used for the "sky brightness" inputs throughout the app:
 |------|----------|
 | `app.py` | Streamlit UI — page routing, forms, cached network calls |
 | `seestar_core.py` | OTA/Camera/Instrument model + pure physics functions (saturation, SNR, mag↔depth conversions) — no I/O |
-| `seestar_site.py` | Observer site, tonight's dark-window computation, UTC↔local time formatting |
+| `seestar_model.py` | Exact transit light curve with limb darkening |
+| `seestar_site.py` | Observer site, tonight's dark-window computation, UTC↔local time formatting, catalogue time → time on Earth |
 | `seestar_snr.py` | SNR overview plot |
 | `seestar_lightcurve.py` | Single-target transit simulator |
 | `seestar_transits.py` | NASA Exoplanet Archive query (confirmed planets + TOI candidates), ranking, and plotting |
-| `seestar_eb.py` | AAVSO VSX query, curated compact-object list, ranking, and plotting |
+| `seestar_eb.py` | Stored star list, live VSX query, compact-object list, ranking, and plotting |
 | `seestar_weather.py` | Open-Meteo forecast fetch, dark-window summary/rating, forecast plot |
 
 ## License
