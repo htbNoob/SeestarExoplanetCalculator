@@ -6,14 +6,17 @@ Which planet transits and star eclipses can your telescope catch tonight, and ho
 
 ![The night at a glance](docs/preview.jpg)
 
+![The planner](docs/planner.jpg)
+
 It runs completely in the browser, on computers, tablets and phones. Nothing to install, no server, no account.
 
 | Tool | What it does |
 |------|--------------|
 | **Tonight** | A picture of your night from sunset to sunrise with twilight, moon, clouds and the height of every candidate. Below it the ranked planet transits or eclipsing binaries with start, middle and end in local time, the expected light curve, and a calendar entry |
+| **Planner** | One planet, eclipsing pair or position over a month up to a year: a map of dates and hours that shows how high the star stands and marks every transit. Click a night for its course, the expected light curve, and a sky map with constellations, moon and planets. All dates can go to your calendar. Each object has its own link to share |
 | **Light curve** | Simulates the measurement of one transit, for any of about 760 planets or your own values, and shows where the noise comes from |
 | **Signal to noise** | How precisely you can measure a star, by exposure, brightness and sky |
-| **How it works** | The method, its limits and the sources |
+| **Method** | The method, its limits and the sources |
 
 Three colour schemes: dusk, day, and night vision (red only).
 
@@ -27,11 +30,12 @@ Plain HTML, CSS and JavaScript in `docs/`, served by GitHub Pages. No build step
 | `docs/js/transit.js` | Light curves of transits and eclipses |
 | `docs/js/sky.js` | Sun, moon, twilight, heights, conversion of catalogue times to times on Earth |
 | `docs/js/search.js` | Finds and ranks the events of a night |
+| `docs/js/planner.js`, `docs/js/starmap.js` | Name search, season map, sky map, places of the planets |
 | `docs/js/draw.js`, `docs/js/app.js` | Charts and page |
 | `docs/data/*.json` | Star lists |
 | `scripts/update_catalogues.py` | Fetches the star lists. A GitHub job runs it every Monday (`.github/workflows/catalogues.yml`) |
 
-**Data:** transit times from [ExoClock](https://www.exoclock.space) (CC BY 4.0), eclipsing binaries from the [AAVSO VSX](https://www.aavso.org/vsx/) through VizieR, eclipse times from the [Kraków ephemerides](https://www.as.up.krakow.pl/ephem/) (J. M. Kreiner 2004, Acta Astronomica 54, 207), weather from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). GitHub does not run scheduled jobs in a repository without any activity for 60 days. If the date under the list gets old, start "Update star catalogues" once under *Actions*.
+**Data:** transit times from [ExoClock](https://www.exoclock.space) (CC BY 4.0), eclipsing binaries from the [AAVSO VSX](https://www.aavso.org/vsx/) through VizieR, eclipse times from the [Kraków ephemerides](https://www.as.up.krakow.pl/ephem/) (J. M. Kreiner 2004, Acta Astronomica 54, 207), stars and constellations from [d3-celestial](https://github.com/ofrohn/d3-celestial) (BSD), star field pictures from the Digitized Sky Survey through [CDS](https://alasky.cds.unistra.fr), weather from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). GitHub does not run scheduled jobs in a repository without any activity for 60 days. If the date under the list gets old, start "Update star catalogues" once under *Actions*.
 
 **TESS candidates:** the NASA archive does not answer GitHub's computers, so the web app has no unconfirmed candidates. Run `python scripts/update_catalogues.py` on your own computer and commit `docs/data/toi.json`, and a switch for them appears.
 

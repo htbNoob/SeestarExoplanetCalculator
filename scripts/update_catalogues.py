@@ -103,7 +103,7 @@ def planets():
         dep, per, dur = num(r.get("depth_r_mmag")), num(r.get("ephem_period")), num(r.get("duration_hours"))
         if not k or not dep or not per or not dur or r.get("ephem_mid_time_format") != "BJD_TDB":
             continue
-        if num(r.get("v_mag")) is None or r["v_mag"] > 16:
+        if num(r.get("v_mag")) is None or r["v_mag"] > 19.5:
             continue
         b = a * math.cos(math.radians(inc)) * (1 - ecc ** 2) / (1 + ecc * math.sin(math.radians(om)))
         letter = r["name"][len(r["star"]):] if r["name"].startswith(r["star"]) else ""
@@ -177,7 +177,11 @@ def vsx_row(r):
 
 def binaries():
     rows = vizier(Type="E*", max="<=12.5", Period=">0", Epoch=">0")
-    print(f"  VSX gave {len(rows)} rows with a type that begins with E")
+    try:
+        rows += vizier(Type="BLYR*", max="<=12.5", Period=">0", Epoch=">0")  # beta Lyrae and its kin have a class of their own
+    except RuntimeError as e:
+        print(f"  No BLYR stars: {e}")
+    print(f"  VSX gave {len(rows)} rows with an eclipsing type")
     try:
         times = krakow()
     except RuntimeError as e:
@@ -195,7 +199,7 @@ def binaries():
 
     out = []
     for r in rows:
-        if not any(re.match(r"E(A|B|W)?(/|$)", t) for t in re.split(r"[|+:]", r["Type"].strip())):
+        if not any(re.match(r"(E(A|B|W)?|BLYR)(/|$)", t) for t in re.split(r"[|+:]", r["Type"].strip())):
             continue
         q = vsx_row(r)
         if q and q[8] and 0.1 <= q[6] < 8:
