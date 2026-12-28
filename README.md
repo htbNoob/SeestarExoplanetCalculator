@@ -13,7 +13,7 @@ It runs completely in the browser, on computers, tablets and phones. Nothing to 
 | Tool | What it does |
 |------|--------------|
 | **Tonight** | A picture of your night from sunset to sunrise with twilight, moon, clouds and the height of every candidate. Below it the ranked planet transits or eclipsing binaries with start, middle and end in local time, the expected light curve, and a calendar entry |
-| **Planner** | One planet, eclipsing pair or position over a month up to a year: a map of dates and hours that shows how high the star stands and marks every transit. Click a night for its course, the expected light curve, and a sky map with constellations, moon and planets. All dates can go to your calendar. Each object has its own link to share |
+| **Planner** | One exoplanet or eclipsing binary over a month up to a year: a map of dates and hours that shows how high the star stands and marks every transit. Click a night for its course, the expected light curve, and a sky map with constellations, moon and planets. All dates can go to your calendar. Each object has its own link to share |
 | **Light curve** | Simulates the measurement of one transit, for any of about 760 planets or your own values, and shows where the noise comes from |
 | **Signal to noise** | How precisely you can measure a star, by exposure, brightness and sky |
 | **Method** | The method, its limits and the sources |
