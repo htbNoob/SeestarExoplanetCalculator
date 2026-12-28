@@ -13,6 +13,7 @@ these services from another site. Standard library only. You can also run it on 
                  computers, so this file is only written when you run the script yourself.
 """
 import csv
+import http.client
 import io
 import json
 import math
@@ -41,7 +42,7 @@ def get(url, params=None, tries=3, timeout=300):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=UA), timeout=timeout) as r:
                 return r.read().decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             print(f"  attempt {i + 1} at {url[:90]} failed: {e}", file=sys.stderr)
             if getattr(e, "code", 0) in (401, 403, 404):
                 break  # asking again would not help
