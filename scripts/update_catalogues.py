@@ -179,9 +179,11 @@ def vsx_row(r):
 def binaries():
     rows = vizier(Type="E*", max="<=12.5", Period=">0", Epoch=">0")
     try:
-        rows += vizier(Type="BLYR*", max="<=12.5", Period=">0", Epoch=">0")  # beta Lyrae and its kin have a class of their own
+        lyr = vizier(Name="bet Lyr")  # the catalogue does not list this famous one under the types that begin with E
+        print("  bet Lyr:", [x.strip() for x in lyr[0].values()])
+        rows += [{**r, "Type": "EB"} for r in lyr if not r["Type"].strip().startswith("E")]
     except RuntimeError as e:
-        print(f"  No BLYR stars: {e}")
+        print(f"  bet Lyr not found: {e}")
     print(f"  VSX gave {len(rows)} rows with an eclipsing type")
     try:
         times = krakow()
@@ -200,7 +202,7 @@ def binaries():
 
     out = []
     for r in rows:
-        if not any(re.match(r"(E(A|B|W)?|BLYR)(/|$)", t) for t in re.split(r"[|+:]", r["Type"].strip())):
+        if not any(re.match(r"E(A|B|W)?(/|$)", t) for t in re.split(r"[|+:]", r["Type"].strip())):
             continue
         q = vsx_row(r)
         if q and q[8] and 0.1 <= q[6] < 8:
