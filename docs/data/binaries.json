@@ -1,4 +1,4 @@
-{"updated": "2026-12-28", "source": "AAVSO International Variable Star Index (VSX) through VizieR, times from the Krakow ephemerides (Kreiner 2004)", "cols": ["name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch", "share", "fresh"], "rows": [
+{"updated": "2026-12-29", "source": "AAVSO International Variable Star Index (VSX) through VizieR, times from the Krakow ephemerides (Kreiner 2004)", "cols": ["name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch", "share", "fresh"], "rows": [
 ["1SWASP J000707.49+245042.4","EW",1.78118,24.84502,12.16,"CV",0.11,0.364005,2454011.452,null,0],
 ["1SWASP J000719.16+261658.1","EW",1.82982,26.28284,11.72,"CV",0.11,0.367067,2454011.5612,null,0],
 ["1SWASP J000835.32+512141.7","EB",2.1472,51.3616,11.61,"CV",0.18,0.902866,2454407.45729,null,0],

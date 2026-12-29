@@ -1,0 +1,9 @@
+planets.json: 776 rows, 106 kB
+toi.json: skipped, the NASA archive does not answer GitHub's computers
+  bet Lyr: ['bet Lyr', 'DPV:/EB', '282.51996', '33.36267', '3.300', 'V', '', '4.350', 'V', '2459097.95000', '12.944000000000']
+  VSX gave 20980 rows with an eclipsing type
+  Krakow lists 3524 stars
+  2235 with times from Krakow, 992 with a known length
+binaries.json: 9902 rows, 856 kB
+  40171 named variable stars
+faint.json: 5071 rows, 402 kB
