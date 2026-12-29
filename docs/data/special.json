@@ -1,89 +1,13 @@
 {
- "source": "VSX, eclipse lengths from published sizes (HW Vir: Beuermann 2012; V471 Tau: O'Brien 2001; others from the discovery papers)",
- "cols": [
-  "name",
-  "type",
-  "ra",
-  "dec",
-  "mag",
-  "band",
-  "amp",
-  "period",
-  "epoch",
-  "share",
-  "ing",
-  "note"
- ],
+ "source": "VSX, eclipse lengths from published sizes (HW Vir: Beuermann 2012; V471 Tau: O'Brien 2001; RR Cae: Maxted 2007, Qian 2012 and arXiv:2602.17800; HU Aqr: Schwope and Thinius 2018; others from the discovery papers)",
+ "cols": ["name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch", "share", "ing", "note", "tdb", "when"],
  "rows": [
-  [
-   "HW Vir",
-   "EA/HW",
-   191.08434,
-   -8.67135,
-   10.48,
-   "V",
-   0.9,
-   0.1167195,
-   2452500.0552,
-   0.126,
-   0.9,
-   "A hot blue star next to a red dwarf. The red dwarf hides most of it."
-  ],
-  [
-   "V0470 Cam",
-   "EA/HW",
-   107.67521,
-   66.92875,
-   14.56,
-   "V",
-   1.15,
-   0.09564674,
-   2458070.3045,
-   0.168,
-   0.9,
-   "Also called HS 0705+6700. A hot blue star next to a red dwarf."
-  ],
-  [
-   "NY Vir",
-   "EA/HW+V361HYA",
-   204.70061,
-   -2.03034,
-   13.3,
-   "V",
-   0.92,
-   0.101015971,
-   2452500.0593,
-   0.121,
-   0.9,
-   "A hot blue star that also pulsates, next to a red dwarf."
-  ],
-  [
-   "NN Ser",
-   "EA/WD",
-   238.23383,
-   12.91234,
-   16.75,
-   "r",
-   4.8,
-   0.1300801154,
-   2447344.02577,
-   0.058,
-   0.15,
-   "A white dwarf disappears completely behind a red dwarf, within about a minute."
-  ],
-  [
-   "V0471 Tau",
-   "EA/WD/RS",
-   57.60404,
-   17.2465,
-   9.24,
-   "V",
-   0.021,
-   0.52118329,
-   2452500.3446,
-   0.0642,
-   0.03,
-   "A white dwarf disappears behind an orange star. In visible light it supplies only 2 % of the light, so the step is tiny. The larger changes listed for this star come from its spots."
-  ]
+  ["HW Vir", "EA/HW", 191.08434, -8.67135, 10.48, "V", 0.9, 0.1167195, 2452500.0552, 0.126, 0.9, "A hot blue star next to a red dwarf. The red dwarf hides most of it.", 0, null],
+  ["V0470 Cam", "EA/HW", 107.67521, 66.92875, 14.56, "V", 1.15, 0.09564674, 2458070.3045, 0.168, 0.9, "Also called HS 0705+6700. A hot blue star next to a red dwarf.", 0, null],
+  ["NY Vir", "EA/HW+V361HYA", 204.70061, -2.03034, 13.3, "V", 0.92, 0.101015971, 2452500.0593, 0.121, 0.9, "A hot blue star that also pulsates, next to a red dwarf.", 0, null],
+  ["NN Ser", "EA/WD", 238.23383, 12.91234, 16.75, "r", 4.8, 0.1300801154, 2447344.02577, 0.058, 0.15, "A white dwarf disappears completely behind a red dwarf, within about a minute.", 0, null],
+  ["V0471 Tau", "EA/WD/RS", 57.60404, 17.2465, 9.24, "V", 0.021, 0.52118329, 2452500.3446, 0.0642, 0.03, "A white dwarf disappears behind an orange star. In visible light it supplies only 2 % of the light, so the step is tiny. The larger changes listed for this star come from its spots.", 0, null],
+  ["RR Cae", "EA/WD", 65.27318, -48.65196, 14.4, "V", 1.84, 0.30370365, 2451523.04869, 0.0314, 0.27, "A cool white dwarf disappears completely behind a red dwarf for 10 minutes. The dip is deep in blue and green light and only about 0.25 mag in the near infrared, so a colour camera shows less than given here.", 1, "The time comes from a study of 2026 and is good to about half a minute."],
+  ["HU Aqr", "AM+E", 316.99245, -5.29458, 15.3, "V", 3.0, 0.08682032, 2458401.291504, 0.0778, 0.04, "Gas falls along a magnetic field onto a white dwarf, which disappears behind a red dwarf within seconds. The pair changes a lot between bright and faint months, and so does the depth.", 1, "The time comes from measurements up to 2018. The period of this pair drifts, so the eclipse can be a few minutes early or late."]
  ]
 }

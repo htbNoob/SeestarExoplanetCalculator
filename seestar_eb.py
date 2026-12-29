@@ -31,6 +31,9 @@ COMPACT_SYSTEMS = [
     ("HW Vir", 191.08434, -8.67135, 10.48, 0.1167195, 2452500.0552, 0.90, 0.126, "sdB+dM"),
     ("V470 Cam (HS 0705+6700)", 107.67521, 66.92875, 14.56, 0.09564674, 2458070.3045, 1.15, 0.168, "sdB+dM"),
     ("NY Vir", 204.70061, -2.03034, 13.30, 0.101015971, 2452500.0593, 0.92, 0.121, "sdB+dM"),
+    # times of the next two are given in BJD (TDB) in the literature, here 69 s earlier like the others
+    ("RR Cae", 65.27318, -48.65196, 14.40, 0.30370365, 2451523.04789, 1.84, 0.0314, "WD+dM"),
+    ("HU Aqr", 316.99245, -5.29458, 15.3, 0.08682032, 2458401.29070, 3.0, 0.0778, "polar, WD+dM"),
     ("NN Ser", 238.23383, 12.91234, 16.75, 0.1300801154, 2447344.02577, 4.8, 0.058, "WD+dM"),
     # The white dwarf gives only 2 % of the visible light, so the step is about 0.02 mag. The larger range
     # in catalogues (9.2 to 9.7) comes from star spots.
