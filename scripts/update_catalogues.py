@@ -8,6 +8,8 @@ these services from another site. Standard library only. You can also run it on 
 
   planets.json   transiting planets, with current ephemerides and their errors (ExoClock database)
   binaries.json  eclipsing binaries (AAVSO VSX through VizieR, times from the Krakow ephemerides where listed)
+  faint.json     fainter eclipsing pairs: the named variable stars (V818 Tau, RR Cae ...) down to magnitude 15.5, and
+                 pairs with a white dwarf or hot subdwarf down to 17.5, also those that exchange gas
   special.json   a few eclipsing pairs with a white dwarf or hot subdwarf. Checked by hand, not touched here.
   toi.json       TESS planet candidates (NASA Exoplanet Archive). The archive does not answer GitHub's
                  computers, so this file is only written when you run the script yourself.
@@ -176,6 +178,57 @@ def vsx_row(r):
     return [re.sub(r"\s+", " ", r["Name"].strip()), r["Type"].strip(), num(r["RAJ2000"], 5), num(r["DEJ2000"], 5), round(mx, 2), (r["n_max"] or "").strip(), round(amp, 2), round(per, 8), None if ep is None else round(ep, 5)]
 
 
+CONSTELLATIONS = ("And Ant Aps Aql Aqr Ara Ari Aur Boo Cae Cam Cap Car Cas Cen Cep Cet Cha Cir CMa CMi Cnc Col Com CrA CrB Crt Cru "
+                  "Crv CVn Cyg Del Dor Dra Equ Eri For Gem Gru Her Hor Hya Hyi Ind Lac Leo Lep Lib LMi Lup Lyn Lyr Men Mic Mon "
+                  "Mus Nor Oct Oph Ori Pav Peg Per Phe Pic PsA Psc Pup Pyx Ret Scl Sco Sct Ser Sex Sge Sgr Tau Tel TrA Tri Tuc "
+                  "UMa UMi Vel Vir Vol Vul").split()
+
+
+def tokens(kind):
+    return [t for t in re.split(r"[|+:/]", kind.strip()) if t]
+
+
+def compact(kind):
+    """white dwarf or hot subdwarf in the pair: EA/WD, EA/HW, or a star that exchanges gas and has eclipses, such as AM+E"""
+    t = tokens(kind)
+    return any(x in ("WD", "HW") for x in t) and any(re.match(r"E(A|B|W)?$", x) for x in t) or "E" in t and any(
+        re.match(r"(AM|DQ|IP|UG|NL|CV|VY|SW|IBWD|CBSS|N$|N[ABCRL]$)", x) for x in t)
+
+
+def faint(bright):
+    """everything that has an eclipse and a name of its own, constellation by constellation, plus the compact pairs"""
+    rows, empty = {}, []
+    for c in CONSTELLATIONS:
+        try:
+            got = vizier(Name=f"* {c}", max="<=17.5", Period=">0", Epoch=">0")
+        except RuntimeError as e:
+            print(f"  {c}: {str(e)[:120]}")
+            empty.append(c)
+            continue
+        for r in got:
+            rows[r["Name"].strip()] = r
+    if len(empty) > 8:
+        raise RuntimeError(f"no answer for {len(empty)} constellations")
+    print(f"  {len(rows)} named variable stars")
+    for kind in ("E*WD*", "E*HW*", "AM*E*", "UG*E*", "NL*E*", "CV*E*", "N*E*", "DQ*E*"):
+        try:
+            for r in vizier(Type=kind, max="<=17.5", Period=">0", Epoch=">0"):
+                rows.setdefault(r["Name"].strip(), r)
+        except RuntimeError as e:
+            print(f"  type {kind}: {str(e)[:120]}")
+    out = []
+    for r in rows.values():
+        kind = r["Type"].strip()
+        small = compact(kind)
+        if not small and not any(re.match(r"E(A|B|W)?$", t) for t in re.split(r"[|+:]", kind.split("/")[0])):
+            continue
+        q = vsx_row(r)
+        if not q or not q[8] or q[0] in bright or not 0.1 <= q[6] < 12 or q[4] > (17.5 if small else 15.5):
+            continue
+        out.append(q)
+    return out
+
+
 def binaries():
     rows = vizier(Type="E*", max="<=12.5", Period=">0", Epoch=">0")
     try:
@@ -210,7 +263,10 @@ def binaries():
     out.sort(key=lambda r: r[0])
     cols = ["name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch", "share", "fresh"]
     print(f"  {sum(r[10] for r in out)} with times from Krakow, {sum(r[9] is not None for r in out)} with a known length")
-    write("binaries.json", cols, out, "AAVSO International Variable Star Index (VSX) through VizieR, times from the Krakow ephemerides (Kreiner 2004)")
+    source = "AAVSO International Variable Star Index (VSX) through VizieR, times from the Krakow ephemerides (Kreiner 2004)"
+    write("binaries.json", cols, out, source)
+    more = sorted((better(q) for q in faint({r[0] for r in out})), key=lambda r: r[0])
+    write("faint.json", cols, more, source)
 
 
 if __name__ == "__main__":
