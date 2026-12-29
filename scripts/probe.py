@@ -1,12 +1,19 @@
-import sys,urllib.request,json; sys.path.insert(0,"scripts")
+import sys,time; sys.path.insert(0,"scripts")
 from update_catalogues import *
-L=[]
-for n in ("RR Cae","HU Aqr","NN Ser","DQ Her","UZ For","V2301 Oph","DE CVn","QS Vir","GK Vir","AA Dor","V1828 Aql","IP Peg","U Gem","EX Hya","OY Car","Z Cha","HT Cas","DP Leo","MR Ser","DV Aqr"):
+F=open("docs/data/probe.txt","w")
+def say(*a): print(*a); print(*a,file=F,flush=True)
+def q(src,out,n=12,**c):
+    t=time.time()
     try:
-        for r in vizier(Name=n): L.append(" | ".join(x.strip() for x in r.values()))
-    except Exception as e: L.append(n+": "+str(e)[:200])
-for u in ("https://vizier.cds.unistra.fr/viz-bin/asu-tsv?-source=B/vsx/vsx&Name=RR+Cae&-out=Name,Type,max,min,Epoch,Period","https://vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=B/vsx/vsx&Name=RR+Cae&-out=Name","https://www.aavso.org/vsx/index.php?view=api.object&ident=RR+Cae&format=json","https://tapvizier.cds.unistra.fr/TAPVizieR/tap/sync?REQUEST=doQuery&LANG=ADQL&FORMAT=json&QUERY=select+top+1+*+from+%22B/vsx/vsx%22"):
-    try:
-        with urllib.request.urlopen(urllib.request.Request(u,headers={**UA,"Origin":"https://htbnoob.github.io"}),timeout=60) as q: L.append(u[:60]+" "+str(q.status)+" CORS "+str(q.headers.get("Access-Control-Allow-Origin"))+" "+q.read(300).decode("utf8","replace").replace("\n"," / "))
-    except Exception as e: L.append(u[:60]+" "+str(e)[:200])
-open("docs/data/probe.txt","w").write("\n".join(L)+"\n")
+        text=get(VIZIER+"?"+urllib.parse.urlencode({"-source":src,"-out":out,"-out.max":"unlimited",**c},safe="/*<>=,"),tries=1,timeout=150)
+        L=[x for x in text.splitlines() if x and not x.startswith("#")]
+        say("##",src,c,len(L)-3,"rows",round(time.time()-t,1),"s"); [say("   ",x) for x in L[:n]]
+        return L
+    except Exception as e: say("##",src,c,"failed",str(e)[:200],round(time.time()-t,1),"s"); return []
+q("B/vsx/vsx",VOUT,Name="RR Cae"); q("B/vsx/vsx",VOUT,Name="HU Aqr")
+for k in ("*WD*","*HW*","*+E*","E+*"): q("B/vsx/vsx",VOUT,8,Type=k,max="<=17.5",Period=">0")
+L=q("B/gcvs/gcvs_cat","GCVS,RAJ2000,DEJ2000,VarType,l_magMax,magMax,u_magMax,l_Min1,Min1,n_Min1,u_Min1,flt,Epoch,Period,M-m/D",10,VarType="E*")
+for n in ("RR    Cae","HU    Aqr","V0818 Tau","TX    Cas","RZ    Tau"): say(n,[x for x in L if n[:2] in x and n[-3:] in x][:3])
+q("B/gcvs/gcvs_cat","**",6,GCVS="HU Aqr")
+q("B/vsx/vsx","Name",6,Type="E*",max="12.5..14",Period=">0",Epoch=">0",Name="V*")
+F.close()
