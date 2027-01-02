@@ -233,8 +233,14 @@ def faint(bright):
             if NAMED.match(re.sub(r"\s+", " ", r["Name"].strip())):
                 rows[r["Name"].strip()] = r
         print(f"  mag {step}: {len(got)} pairs, {len(rows)} with a name so far", flush=True)
+    keep = False
     for kind in ("*WD*", "*HW*", "*+E*"):
-        got = vizier(Type=kind, max="<=17.5", Period=">0", Epoch=">0")
+        try:
+            got = vizier(Type=kind, max="<=17.5", Period=">0", Epoch=">0")
+        except RuntimeError as e:  # some mirrors give up on this slow question: keep the pairs of the old list
+            print(f"  type {kind}: {e}")
+            keep = True
+            continue
         print(f"  type {kind}: {len(got)}", flush=True)
         for r in got:
             rows.setdefault(r["Name"].strip(), r)
@@ -249,6 +255,12 @@ def faint(bright):
             continue
         if q[8] and q[7] > 0:
             out.append(q)
+    if keep:
+        have = {q[0] for q in out}
+        old = before("faint.json")
+        for r in (dict(zip(old.get("cols", []), r)) for r in old.get("rows", [])):
+            if r["name"] not in have and compact(r["type"]):
+                out.append([r[c] for c in ("name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch")] + [r.get("sp", "")])
     return out
 
 
