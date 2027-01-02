@@ -34,7 +34,7 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parent.parent / "docs" / "data"
 NASA = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 EXOCLOCK = "https://www.exoclock.space/database/planets_json"
-VIZIER = "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv"
+VIZIER = ["https://vizier.cfa.harvard.edu/viz-bin/asu-tsv", "https://vizier.idia.ac.za/viz-bin/asu-tsv", "https://vizier.cds.unistra.fr/viz-bin/asu-tsv"]  # the first that answers
 MPC = "https://data.minorplanetcenter.net/api/obscodes"
 MPC_PAGE = "https://www.minorplanetcenter.net/iau/lists/ObsCodes.html"
 HEIGHTS = "https://api.open-meteo.com/v1/elevation"
@@ -75,9 +75,19 @@ def num(v, digits=None):
     return round(x, digits) if digits is not None else x
 
 
+def before(name):
+    try:
+        return json.loads((OUT / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def write(name, cols, rows, source):
     if len(rows) < 100:
         raise RuntimeError(f"{name}: only {len(rows)} rows, the old file is kept")
+    old = before(name)
+    if len(rows) < 0.8 * len(old.get("rows", [])):
+        raise RuntimeError(f"{name}: only {len(rows)} rows instead of about {len(old['rows'])}, the old file is kept")
     OUT.mkdir(parents=True, exist_ok=True)
     body = {"updated": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "source": source, "cols": cols}
     text = json.dumps(body, ensure_ascii=False)[:-1] + ', "rows": [\n' + ",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows) + "\n]}\n"
@@ -153,10 +163,19 @@ VOUT = "Name,Type,RAJ2000,DEJ2000,max,n_max,f_min,min,n_min,Epoch,Period,Sp"
 
 
 def vizier(**conditions):
-    text = get(VIZIER + "?" + urllib.parse.urlencode({"-source": "B/vsx/vsx", "-out": VOUT, "-out.max": "unlimited", **conditions}, safe="/*<>=,"))
-    lines = [x for x in text.splitlines() if x and not x.startswith("#")]
-    if len(lines) < 4:
-        raise RuntimeError("Empty answer: " + text[-600:])
+    ask = "?" + urllib.parse.urlencode({"-source": "B/vsx/vsx", "-out": VOUT, "-out.max": "unlimited", **conditions}, safe="/*<>=,")
+    for server in list(VIZIER):
+        try:
+            text = get(server + ask, tries=2)
+            lines = [x for x in text.splitlines() if x and not x.startswith("#")]
+            if len(lines) < 4:
+                raise RuntimeError("Empty answer: " + text[-300:])
+            break
+        except RuntimeError as e:
+            print(f"  {server.split('/')[2]}: {e}")
+            VIZIER.append(VIZIER.pop(0))  # start with the next one from now on
+    else:
+        raise RuntimeError("none of the VizieR servers answered")
     head = [h.strip() for h in lines[0].split("\t")]
     return [dict(zip(head, x.split("\t"))) for x in lines[3:]]
 
@@ -307,6 +326,11 @@ def observatories():
         if p:
             out.append(p)
     out.sort(key=lambda p: p[0])
+    known = {r[0]: r for r in before("observatories.json").get("rows", [])}
+    for p in out:
+        k = known.get(p[0])
+        if k and k[2:4] == p[2:4]:
+            p[4:] = k[4] if p[4] is None else p[4], k[5]
     low = [p for p in out if p[4] is None]
     try:
         for i in range(0, len(low), 100):
@@ -320,7 +344,7 @@ def observatories():
     try:
         from timezonefinder import TimezoneFinder  # pip install timezonefinder; without it the page asks for the time zone
         tf = TimezoneFinder()
-        for p in out:
+        for p in (p for p in out if p[5] is None):
             p[5] = tf.timezone_at(lng=p[3], lat=p[2])
     except ImportError:
         print("  timezonefinder is not installed, time zones are left out")
@@ -335,7 +359,10 @@ if __name__ == "__main__":
             job()
         except Exception as e:  # noqa: BLE001 - one missing service must not stop the others
             print(f"{job.__name__} failed: {e}", file=sys.stderr)
-            failed.append(job.__name__)
+            # one week without an answer does no harm. Only a list older than a month is worth a mail.
+            old = before(f"{job.__name__}.json").get("updated", "2000-01-01")
+            if (datetime.now(timezone.utc).date() - datetime.fromisoformat(old).date()).days > 31:
+                failed.append(job.__name__)
     try:
         observatories()
     except Exception as e:  # noqa: BLE001 - the old list is still good
