@@ -14,11 +14,28 @@ It runs completely in the browser, on computers, tablets and phones. Nothing to 
 |------|--------------|
 | **Tonight** | A picture of your night from sunset to sunrise with twilight, moon, clouds and the height of every candidate. Below it the ranked planet transits or eclipsing binaries with start, middle and end in local time, the expected light curve, and a calendar entry |
 | **Planner** | One exoplanet or eclipsing binary over a month up to a year: a map of dates and hours that shows how high the star stands and marks every transit. Click a night for its course, the expected light curve, and a sky map with constellations, moon and planets. All dates can go to your calendar. Each object has its own link to share |
+| **Your data** | Opens the table that the Seestar app exports after a photometry run, finds out which star it is, fits a curve and gives the time of the maximum, eclipse or transit with its error. Writes files for the AAVSO |
 | **Light curve** | Simulates the measurement of one transit, for any of about 760 planets or your own values, and shows where the noise comes from |
 | **Signal to noise** | How precisely you can measure a star, by exposure, brightness and sky |
 | **Method** | The method, its limits and the sources |
 
 Three colour schemes: dusk, day, and night vision (red only).
+
+## Your data: measuring the time of an event
+
+The calculations of [VarFit](https://github.com/htbNoob/VarFit), the Kotlin app, in JavaScript. Files stay in the browser. Only the name or position of the star goes to the AAVSO, and only when you press "Look up".
+
+- **From VarFit:** reading Seestar and other CSV files, limits for signal to noise, comparison stars and errors, averaging, conversion to HJD and BJD, air mass, 15 curves (polynomials, repeating waves with up to 6 terms, bell curve, eclipse profile of Mikulášek, trapezoid, planet with limb darkening), values held fixed or limited, comparison of all curves, χ² map of two values, period search, Kwee and van Woerden, difference to the catalogue, AAVSO Extended and Exoplanet files, fit report
+- **New here:**
+  - Several nights in one fit. Each night gets its own small shift in brightness, and single events repeat with the known period. The period search allows for the shifts too and names rival periods
+  - Curves are compared without trusting the size of the errors in the file, which are often twice too large. VarFit's ranking underrates the differences then
+  - "Check the error" repeats the fit 300 times with the real deviations shuffled and moved along, because slow drifts make errors larger than a fit says
+  - A list of the times you kept, a picture of how early or late the star runs, and a new period from three times on
+  - The star is recognised by its position from the page's own lists, without a network
+  - Outliers can be left out with one button, a part of the night is chosen by dragging across the picture
+  - The air mass can be fitted for every single dip or peak. Averages over minutes are compared with the average of the curve
+
+Checked against VarFit's own tests, scipy (all curves: same χ², errors equal within 0.1 %), astropy (times within a second, periodogram to 5e-10) and 40 simulated transits (the times scatter as the errors say).
 
 ## How the web app is built
 
@@ -31,7 +48,9 @@ Plain HTML, CSS and JavaScript in `docs/`, served by GitHub Pages. No build step
 | `docs/js/sky.js` | Sun, moon, twilight, heights, conversion of catalogue times to times on Earth |
 | `docs/js/search.js` | Finds and ranks the events of a night |
 | `docs/js/planner.js`, `docs/js/starmap.js` | Name search, season map, sky map, places of the planets |
+| `docs/js/fit/*.js`, `docs/js/yourdata.js` | "Your data": files and time systems, curves, fitting, AAVSO files, and the page for them |
 | `docs/js/draw.js`, `docs/js/app.js` | Charts and page |
+| `docs/js/native.js`, `applists.js`, `menus.js`, `docs/css/app.css` | The same pages inside the [Android app](https://github.com/htbNoob/SeestarExoplanetCalculatorAndroidApp): saving and sharing, lists from the NASA archive, buttons with menus, phone layout. Add `?app` to the address to see that layout in a browser |
 | `docs/data/*.json` | Star lists |
 | `scripts/update_catalogues.py` | Fetches the star lists. A GitHub job runs it every Monday (`.github/workflows/catalogues.yml`) |
 
