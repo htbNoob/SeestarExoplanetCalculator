@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
+      - run: pip install timezonefinder   # time zones of the observatories
+        continue-on-error: true
       - run: python scripts/update_catalogues.py
       - name: Commit if something changed
         if: always()   # keep what did arrive, even if one service failed
