@@ -259,7 +259,7 @@ def faint(bright):
         have = {q[0] for q in out}
         old = before("faint.json")
         for r in (dict(zip(old.get("cols", []), r)) for r in old.get("rows", [])):
-            if r["name"] not in have and compact(r["type"]):
+            if r["name"] not in have and r["name"] not in bright:
                 out.append([r[c] for c in ("name", "type", "ra", "dec", "mag", "band", "amp", "period", "epoch")] + [r.get("sp", "")])
     return out
 
