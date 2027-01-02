@@ -91,7 +91,7 @@ pre{margin:0;overflow:auto;max-height:340px;background:var(--field);border-radiu
 .btn:disabled{opacity:.5;cursor:default}[hidden]{display:none!important}
 @media(max-width:1020px){.two.data{grid-template-columns:minmax(0,1fr)}.two.data>.detail{grid-area:auto}}
 @media(max-width:760px){.data .plot{margin-inline:-10px;border-radius:0}.data .plot.tall canvas{height:290px}.data .plot.rest canvas{height:105px}.answer{font-size:1.28rem}.seg{max-width:100%}.data .seg button{padding:6px 10px;font-size:.95rem}}
-.ib{display:none}div[class="pt"]{display:contents}.stack>.fields.one{gap:0}.fields.one .f{margin:0}
+.ib{display:none}div[class="pt"]{display:contents}.two>div[class="pt"]{display:block;min-width:0}.stack>.fields.one{gap:0}.fields.one .f{margin:0}
 @media(min-width:1021px){#left{position:sticky;top:16px}}
 #toast{position:fixed;z-index:70;left:50%;transform:translateX(-50%);bottom:28px;width:max-content;max-width:min(560px,calc(100vw - 32px));background:var(--ink);color:var(--bg);border-radius:10px;padding:12px 18px;line-height:1.35}
 /* the transit seen from Earth */
