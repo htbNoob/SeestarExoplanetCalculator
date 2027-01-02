@@ -14,12 +14,23 @@ It runs completely in the browser, on computers, tablets and phones. Nothing to 
 |------|--------------|
 | **Tonight** | A picture of your night from sunset to sunrise with twilight, moon, clouds and the height of every candidate. Below it the ranked planet transits or eclipsing binaries with start, middle and end in local time, the expected light curve, and a calendar entry |
 | **Planner** | One exoplanet or eclipsing binary over a month up to a year: a map of dates and hours that shows how high the star stands and marks every transit. Click a night for its course, the expected light curve, and a sky map with constellations, moon and planets. All dates can go to your calendar. Each object has its own link to share |
+| **Seen from Earth** | Part of every planet: the star in its colour and the planet to scale on its path, with the brightness below, to play or to drag. A second view shows the whole orbit. With it come the type of the star, the size of the planet, its distance to the star and its heat |
 | **Your data** | Opens the table that the Seestar app exports after a photometry run, finds out which star it is, fits a curve and gives the time of the maximum, eclipse or transit with its error. Writes files for the AAVSO |
 | **Light curve** | Simulates the measurement of one transit, for any of about 760 planets or your own values, and shows where the noise comes from |
 | **Signal to noise** | How precisely you can measure a star, by exposure, brightness and sky |
 | **Method** | The method, its limits and the sources |
 
 Three colour schemes: dusk, day, and night vision (red only).
+
+## Observing place
+
+Choose *another place…* in the list of places and type an **observatory code** of the Minor Planet Center (`B01`, `309`, `K88`), the **name of an observatory**, or a **town**. About 2,700 observatories with height and time zone are in `docs/data/observatories.json`. Towns are looked up at Open-Meteo. The last twelve places stay in the list. How dark the sky is there is only guessed, from the height of an observatory or the size of a town, and can be changed under *All settings*.
+
+## Size of star and planet
+
+A transit shows the planet only as a share of its star. The true sizes follow from the mean density of the star (period and width of the orbit, Kepler's third law), its temperature and its metal content, with the formula of [Enoch and others 2010](https://doi.org/10.1051/0004-6361/201014326). Red dwarfs get a power law in density. Checked with 15 well studied planets from TRAPPIST-1 b to KELT-9 b: 12 star radii within 4 % of the published ones, all within 11 %. Planets that the Android app takes from the NASA archive come with a measured star radius.
+
+The picture uses the same numbers as the light curve. For the planets of the list, the speed of the planet across the star agrees with its orbit (median ratio 0.997).
 
 ## Your data: measuring the time of an event
 
@@ -49,12 +60,14 @@ Plain HTML, CSS and JavaScript in `docs/`, served by GitHub Pages. No build step
 | `docs/js/search.js` | Finds and ranks the events of a night |
 | `docs/js/planner.js`, `docs/js/starmap.js` | Name search, season map, sky map, places of the planets |
 | `docs/js/fit/*.js`, `docs/js/yourdata.js` | "Your data": files and time systems, curves, fitting, AAVSO files, and the page for them |
+| `docs/js/facts.js`, `docs/js/view.js` | Sizes, distance and temperature, words for them, and the picture of the transit |
+| `docs/js/places.js` | Search for the observing place |
 | `docs/js/draw.js`, `docs/js/app.js` | Charts and page |
 | `docs/js/native.js`, `applists.js`, `menus.js`, `docs/css/app.css` | The same pages inside the [Android app](https://github.com/htbNoob/SeestarExoplanetCalculatorAndroidApp): saving and sharing, lists from the NASA archive, buttons with menus, phone layout. Add `?app` to the address to see that layout in a browser |
-| `docs/data/*.json` | Star lists |
+| `docs/data/*.json` | Star lists and observatories |
 | `scripts/update_catalogues.py` | Fetches the star lists. A GitHub job runs it every Monday (`.github/workflows/catalogues.yml`) |
 
-**Data:** transit times from [ExoClock](https://www.exoclock.space) (CC BY 4.0), eclipsing binaries from the [AAVSO VSX](https://www.aavso.org/vsx/) through VizieR (all down to magnitude 12.5, those with a variable star name down to 15.5, pairs with a white dwarf or hot subdwarf down to 17.5; any other star can be looked up by name, live), eclipse times from the [Kraków ephemerides](https://www.as.up.krakow.pl/ephem/) (J. M. Kreiner 2004, Acta Astronomica 54, 207), stars and constellations from [d3-celestial](https://github.com/ofrohn/d3-celestial) (BSD), star field pictures from the Digitized Sky Survey through [CDS](https://alasky.cds.unistra.fr), weather from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). GitHub does not run scheduled jobs in a repository without any activity for 60 days. If the date under the list gets old, start "Update star catalogues" once under *Actions*.
+**Data:** transit times from [ExoClock](https://www.exoclock.space) (CC BY 4.0), eclipsing binaries from the [AAVSO VSX](https://www.aavso.org/vsx/) through VizieR (all down to magnitude 12.5, those with a variable star name down to 15.5, pairs with a white dwarf or hot subdwarf down to 17.5; any other star can be looked up by name, live), eclipse times from the [Kraków ephemerides](https://www.as.up.krakow.pl/ephem/) (J. M. Kreiner 2004, Acta Astronomica 54, 207), stars and constellations from [d3-celestial](https://github.com/ofrohn/d3-celestial) (BSD), star field pictures from the Digitized Sky Survey through [CDS](https://alasky.cds.unistra.fr), weather and towns from [Open-Meteo](https://open-meteo.com) (CC BY 4.0), observatory codes from the [Minor Planet Center](https://www.minorplanetcenter.net/iau/lists/ObsCodes.html). When one VizieR server is down, the job asks the next, and keeps the old list if none answers. GitHub does not run scheduled jobs in a repository without any activity for 60 days. If the date under the list gets old, start "Update star catalogues" once under *Actions*.
 
 **TESS candidates:** the NASA archive does not answer GitHub's computers, so the web app has no unconfirmed candidates. Run `python scripts/update_catalogues.py` on your own computer and commit `docs/data/toi.json`, and a switch for them appears.
 
